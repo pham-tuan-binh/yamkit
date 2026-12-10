@@ -27,8 +27,8 @@ MIN_DURATION_S = 0.3
 SETTLE_MAX_S = 2.0  # a motion ends once the arms are there and still, or after this long held at the end
 SETTLED_RAD = 0.005  # every arm joint this close to its target and still: settled
 STILL_RAD_S = 0.05  # slower than this, a joint is still
-BLOCKED_HOLD_S = 0.3  # still this long but not at the target: blocked, and settled as it is
-BLOCKED_M = 0.01  # this far from its commanded pose after a motion, an arm hit something
+BLOCKED_HOLD_S = 0.3  # still this long and BLOCKED_M from its commanded pose: blocked, settled as it is
+BLOCKED_M = 0.01  # this far from its commanded pose, an arm hit something
 PREFER_RAD = np.radians(10)  # the hand's orientation is tried first when this close to a candidate
 
 
@@ -339,29 +339,35 @@ class Rig:
             last = goal
         holding = max(1, round(SETTLE_MAX_S / self.dt))  # held at the end until settled, at most this long
         self.motion = ticks + [last] * holding
-        while self.motion and not (len(self.motion) < holding and
-                                   self._settled((holding - len(self.motion)) * self.dt >= BLOCKED_HOLD_S)):
+
+        def blocked(side: str) -> bool:
+            """Still, and far from its commanded pose: it hit something."""
+            return commanded is not None and np.linalg.norm(self.tool(side)[0] - commanded[side][0]) > BLOCKED_M
+
+        def settled() -> bool:
+            """Every arm still, and at its target, or blocked once held a moment. Grippers
+            aside: an object may stop them anywhere."""
+            if len(self.motion) >= holding:
+                return False
+            held = (holding - len(self.motion)) * self.dt >= BLOCKED_HOLD_S
+            for i, side in enumerate(SIDES):
+                arm = slice(7 * i, 7 * i + 6)
+                if np.max(np.abs(self.velocity[arm])) > STILL_RAD_S:
+                    return False
+                if np.max(np.abs(self.measured[arm] - self.target[arm])) > SETTLED_RAD and not (held and blocked(side)):
+                    return False
+            return True
+
+        while self.motion and not settled():
             await asyncio.sleep(0.002)
         self.motion = []
         if self.stopped:
             raise Refused("interrupted by emergency stop")
-        for i in range(len(SIDES)):  # an arm against something stops pushing
-            arm = slice(7 * i, 7 * i + 6)
-            if np.max(np.abs(self.measured[arm] - self.target[arm])) > SETTLED_RAD:
+        for i, side in enumerate(SIDES):  # an arm against something stops pushing
+            if blocked(side):
                 self.target = self.target.copy()
-                self.target[arm] = self.measured[arm]
+                self.target[7 * i:7 * i + 6] = self.measured[7 * i:7 * i + 6]
         return self.motion_result(start_time, start_steps, commanded, message, waypoints)
-
-    def _settled(self, blocked_ok: bool) -> bool:
-        """Every arm joint still, and at its target unless `blocked_ok`. Grippers aside: an
-        object may stop them anywhere."""
-        for i in range(len(SIDES)):
-            arm = slice(7 * i, 7 * i + 6)
-            if np.max(np.abs(self.velocity[arm])) > STILL_RAD_S:
-                return False
-            if not blocked_ok and np.max(np.abs(self.measured[arm] - self.target[arm])) > SETTLED_RAD:
-                return False
-        return True
 
     def motion_result(self, start_time: float, start_steps: int, commanded: dict | None, message: str,
                       waypoints: int) -> dict:
