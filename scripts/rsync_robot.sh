@@ -41,4 +41,4 @@ if [ "$PORTAL_SHA" != "$BUILT" ]; then
 fi
 
 echo "synced to $HOST:$REMOTE/$NAME; first time, download the task's sim assets:"
-echo "  cd $REMOTE/$NAME && uv run --extra robot python ../abc/prepare.py --sim-task put_bottles"
+echo "  cd $REMOTE/$NAME && uv run --extra sim python ../abc/prepare.py --sim-task put_bottles"

@@ -1,11 +1,13 @@
-"""Expose a simulated bimanual YAM (abc-sim) over a LiveKit Portal session.
+"""The YAM over a LiveKit Portal session, simulated or real, with one interface.
 
-The sim always runs one task: a new episode starts once it succeeds, or on
-reset_environment. Each tick: step the physics, send state and every camera (color and
-depth), and command the arms from the active operator's latest action.
+`yam-robot sim`: abc-sim's MuJoCo YAM; a new episode starts once the task
+succeeds, or on reset_environment. `yam-robot real --can ... --cameras ...`: the
+rig. Each tick: command the arms (a motion's next target, else the active
+operator's latest action), then send state and every camera, color and depth.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
@@ -16,11 +18,10 @@ from livekit.portal import Robot, RpcError, RpcInvocationData
 
 from yamkit import token, url
 
-from .sim import Refused, SimYam, Unreachable
+from .rig import Refused, Rig, Unreachable
 
 SCHEMA = Path(__file__).with_name("robot.yaml")
-TASK = "put_plastic_bottles_in_bin"
-SUCCESS_HOLD_S = 3  # sim seconds to show a success before a new episode
+CAMERAS = ("top", "left_wrist", "right_wrist")  # --cameras order
 IDENTITY = "yam-robot"
 REFUSED = 4001  # RPC error code: the arm will not make that move now
 UNREACHABLE = 4002  # RPC error code: no joint configuration reaches it; nothing moved
@@ -31,20 +32,41 @@ Opening = Annotated[float | None, "0 closed to 1 open, reached by the end; defau
 Seconds = Annotated[float | None, "how long the motion takes; default: the robot picks"]
 
 
-async def run() -> None:
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    rigs = p.add_subparsers(dest="rig", required=True)
+    rigs.add_parser("sim", help="abc-sim's MuJoCo YAM")
+    real = rigs.add_parser("real", help="the rig: i2rt arms and RealSense cameras")
+    real.add_argument("--can", nargs=2, required=True, metavar=("LEFT", "RIGHT"),
+                      help="CAN adapter serials or interface names")
+    real.add_argument("--cameras", nargs=3, required=True, metavar=CAMERAS, help="RealSense serials")
+    real.add_argument("--grippers", nargs=2, default=["linear_4310", "linear_4310"], metavar=("LEFT", "RIGHT"))
+    real.add_argument("--task", default="", help="the task get_task reports")
+    return p.parse_args()
+
+
+def make_rig(args: argparse.Namespace, videos: dict, rate: float) -> Rig:
+    if args.rig == "sim":
+        from .sim import SimRig
+        return SimRig(videos)
+    from .real import RealRig
+    return RealRig(args.can, args.grippers, dict(zip(CAMERAS, args.cameras)), videos, rate, args.task)
+
+
+async def run(args: argparse.Namespace) -> None:
     robot = Robot(SCHEMA)
     schema = robot.get_schema()
     (rate,) = {g.rate for g in (*schema.state.values(), *schema.action.values())}  # one loop for all groups
 
-    # The sim lives on one thread: its GL contexts belong to the thread that made them,
-    # and a reset never lands in the middle of a step.
+    # The rig lives on one thread: the sim's GL contexts belong to the thread that made
+    # them, and a reset or a plan never lands in the middle of a tick.
     loop = asyncio.get_running_loop()
-    sim_thread = ThreadPoolExecutor(1, thread_name_prefix="sim")
+    rig_thread = ThreadPoolExecutor(1, thread_name_prefix="rig")
 
-    def on_sim(fn, *args):
-        return loop.run_in_executor(sim_thread, fn, *args)
+    def on_rig(fn, *args):
+        return loop.run_in_executor(rig_thread, fn, *args)
 
-    sim = await on_sim(SimYam, TASK, schema.videos)
+    rig = await on_rig(make_rig, args, schema.videos, rate)
 
     # RPCs: callers and agents see the docstrings and type hints; Portal checks the arguments.
     def require_control(call: RpcInvocationData) -> None:
@@ -53,16 +75,17 @@ async def run() -> None:
 
     @robot.rpc
     def emergency_stop() -> str:
-        """Stop both arms now: they hold where they are and ignore actions and motions until
-        release_stop. Anyone may call it."""
-        sim.stop()
+        """Stop both arms now, and ignore actions and motions until release_stop: simulated
+        arms hold where they are, real ones go limp under gravity compensation. Anyone may
+        call it."""
+        rig.stop()
         return "stopped"
 
     @robot.rpc
     def release_stop(call: RpcInvocationData) -> str:
         """Clear the emergency stop: the arms follow actions and motions again. Active operator only."""
         require_control(call)
-        sim.release()
+        rig.release()
         return "released"
 
     # The workspace frame: x forward across the table, y to the robot's left, z up, in metres;
@@ -75,18 +98,18 @@ async def run() -> None:
         """Each arm's `position` and `quat` (the tool's), `gripper` (measured opening, 0 closed
         to 1 open), `gripper_width_m` (measured gap) and `joints` (rad); `time_s` since the
         episode began, `physics_steps` so far, and `success` once the task is detected done."""
-        return sim.state()
+        return rig.state()
 
     async def run_waypoints(waypoints: list[dict]) -> dict:
         try:
-            plans, commanded = await on_sim(sim.plan_waypoints, waypoints)
+            plans, commanded = await on_rig(rig.plan_waypoints, waypoints)
         except Unreachable as e:
             raise RpcError(UNREACHABLE, str(e)) from None
         except ValueError as e:
             raise RpcError(INVALID, str(e)) from None
         moved = "; ".join(f"{side}: {name}" for side, name in plans[-1]["names"].items())
         try:
-            return await sim.run_motion([(p["goal"], p["duration"]) for p in plans], commanded,
+            return await rig.run_motion([(p["goal"], p["duration"]) for p in plans], commanded,
                                         moved or "grippers", len(plans))
         except Refused as e:
             raise RpcError(REFUSED, str(e)) from None
@@ -131,7 +154,7 @@ async def run() -> None:
         if duration is not None:
             return await run_waypoints([{**{f"{side}_gripper": v for side, v in openings.items()}, "duration": duration}])
         try:
-            return await sim.settle_grippers(openings)
+            return await rig.settle_grippers(openings)
         except Refused as e:
             raise RpcError(REFUSED, str(e)) from None
 
@@ -142,7 +165,7 @@ async def run() -> None:
         if seconds <= 0:
             raise RpcError(INVALID, "seconds must be positive")
         try:
-            return await sim.run_motion([(sim.target.copy(), seconds)], sim.hold_pose(), f"waited {seconds:g} s")
+            return await rig.run_motion([(rig.target.copy(), seconds)], rig.hold_pose(), f"waited {seconds:g} s")
         except Refused as e:
             raise RpcError(REFUSED, str(e)) from None
 
@@ -150,9 +173,9 @@ async def run() -> None:
     async def home(call: RpcInvocationData) -> dict:
         """Both arms to the start pose, grippers open. Active operator only."""
         require_control(call)
-        goal, seconds = await on_sim(sim.home_targets)
+        goal, seconds = await on_rig(rig.home_targets)
         try:
-            return await sim.run_motion([(goal, seconds)], None, "home")  # commanded in joints, not as a pose
+            return await rig.run_motion([(goal, seconds)], None, "home")  # commanded in joints, not as a pose
         except Refused as e:
             raise RpcError(REFUSED, str(e)) from None
 
@@ -161,32 +184,36 @@ async def run() -> None:
         """Whether `arm` can put its tool there (in that orientation, if given). Plans only:
         nothing moves and no time passes."""
         try:
-            await on_sim(sim.plan, arm, position, quat)
+            await on_rig(rig.plan, arm, position, quat)
             return True
         except Unreachable:
             return False
 
     @robot.rpc
     def get_task() -> dict:
-        """The task this simulated robot runs, as a prompt, and how the current episode is going."""
-        return {"prompt": sim.prompt, "episode_time_s": round(sim.time, 2), "success": sim.success_at is not None}
+        """The task, as a prompt; whether this robot is simulated; how the episode is going."""
+        return {"prompt": rig.prompt, "simulated": args.rig == "sim", "episode_time_s": round(rig.time, 2),
+                "success": rig.success}
 
-    @robot.rpc(timeout=30)
+    @robot.rpc(timeout=60)
     async def reset_environment(call: RpcInvocationData, keep_arms: bool = False) -> str:
-        """Start a new episode of the task: its objects placed anew and both arms back at
-        their start pose (or where they are, with keep_arms). Returns the task prompt.
+        """Start a new episode: both arms back at their start pose (or where they are, with
+        keep_arms), and in simulation the objects placed anew. Returns the task prompt.
         Active operator only."""
         require_control(call)
-        return await on_sim(sim.reset, not keep_arms)
+        prompt = await on_rig(rig.reset, args.rig == "sim" and not keep_arms)
+        if args.rig == "real" and not keep_arms:  # real arms get there by moving
+            goal, seconds = await on_rig(rig.home_targets)
+            try:
+                await rig.run_motion([(goal, seconds)], None, "home")
+            except Refused as e:
+                raise RpcError(REFUSED, str(e)) from None
+        return prompt
 
     robot.on_active_operator_changed(lambda who: print(f"[yam] in control: {who}", flush=True))
     await robot.connect(url(), token(IDENTITY))
-    print(f"[yam] '{IDENTITY}' (abc-sim, '{sim.prompt}') @ {rate:g} Hz", flush=True)
-
-    def tick() -> tuple[dict, dict]:
-        """On the sim thread: one control step, then what the robot reads and sees."""
-        sim.step()
-        return sim.read(), sim.render()
+    await on_rig(rig.start)
+    print(f"[yam] '{IDENTITY}' ({args.rig}, '{rig.prompt}') @ {rate:g} Hz", flush=True)
 
     def send(state: dict, frames: dict) -> None:
         ts = robot.get_time_us()
@@ -195,33 +222,25 @@ async def run() -> None:
             robot.send_video_frame(name, frame, timestamp_us=ts)
 
     next_tick = loop.time()
-    last = None  # the previous tick's state and frames, sent while the sim computes this one
+    last = None  # the previous tick's state and frames, sent while the rig computes this one
     try:
         while True:
             # A group missing from get_actions() is stale: that arm holds its last command.
-            for action in robot.get_actions().values():
-                sim.command(action.values)
-            stepping = on_sim(tick)
+            ticking = on_rig(rig.tick, [action.values for action in robot.get_actions().values()])
             if last:
                 send(*last)
-            last = await stepping
-
-            # A success is shown a moment, then a new episode; otherwise the scene stays as it
-            # is until reset_environment: an agent's episode can run long.
-            if sim.success_at is not None and sim.time - sim.success_at > SUCCESS_HOLD_S:
-                await on_sim(sim.reset)
-
+            last = await ticking
             next_tick = max(next_tick + 1 / rate, loop.time())
             await asyncio.sleep(next_tick - loop.time())
     finally:
         await robot.disconnect()
-        await on_sim(sim.close)
-        sim_thread.shutdown()
+        await on_rig(rig.close)
+        rig_thread.shutdown()
 
 
 def main() -> None:
     with contextlib.suppress(KeyboardInterrupt):
-        asyncio.run(run())
+        asyncio.run(run(parse_args()))
 
 
 if __name__ == "__main__":

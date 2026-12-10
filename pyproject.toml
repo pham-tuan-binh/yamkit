@@ -1,7 +1,7 @@
 [project]
 name = "yamkit"
 version = "0.1.0"
-description = "A simulated bimanual YAM on LiveKit Portal, and an agent that drives it by writing code"
+description = "A bimanual YAM on LiveKit Portal, simulated or real, and an agent that drives it by writing code"
 requires-python = ">=3.12"
 dependencies = [
     "livekit-portal",
@@ -10,7 +10,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-robot = ["abc-minimal", "numpy"]  # abc-sim: the ABC project's MuJoCo YAM
+sim = ["abc-minimal", "numpy"]  # abc-sim: the ABC project's MuJoCo YAM
+real = ["i2rt", "pyrealsense2>=2.55", "mujoco", "numpy"]  # mujoco: the plans, on abc-sim's model
 agent = ["livekit-agents>=1.9", "numpy", "pillow"]  # 1.9: async tools that free the agent; numpy, pillow: the cells
 observer = ["rerun-sdk>=0.26"]
 dream = ["dreamlabs-client>=1.1.17", "dreamlabs", "pillow"]  # dreamlabs: the YAM IK/FK the client's `ik` key needs
@@ -27,6 +28,7 @@ livekit-portal = { path = "../portal/portal/python/packages/livekit-portal", edi
 # The ABC repo (github.com/amazon-far/abc), checked out next to this project:
 # its sim assets download into the checkout (`prepare.py --sim-task ...`).
 abc-minimal = { path = "../abc", editable = true }
+i2rt = { git = "https://github.com/i2rt-robotics/i2rt.git", tag = "v1.4.9" }
 torch = { index = "pytorch-cu128" }  # abc-minimal pins a CUDA build of torch
 torchcodec = { index = "pytorch-cpu" }
 

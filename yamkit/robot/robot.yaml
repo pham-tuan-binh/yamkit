@@ -1,9 +1,9 @@
-# Bimanual YAM (MolmoBot kit), simulated in abc-sim (MuJoCo) with the real rig's
-# cameras and depth. Joints in radians, gripper normalized 0..1.
+# Bimanual YAM (MolmoBot kit), real or simulated in abc-sim (MuJoCo): one schema for
+# both. Joints in radians, gripper normalized 0..1.
 # range_min/range_max: joint limits from the i2rt YAM model.
 
 version: 2
-meta: { description: "Simulated (abc-sim): two YAM arms with linear grippers, two wrist cameras and one top camera, each with depth. It always runs one task: get_task says which" }
+meta: { description: "Two YAM arms with linear grippers, two wrist cameras and one top camera, each with depth. get_task says the task, and whether the robot is simulated" }
 
 state:
   - group: left_arm

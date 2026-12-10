@@ -1,10 +1,12 @@
 # yamkit
 
-A simulated bimanual YAM on LiveKit Portal, and an agent that drives it by
-writing Python, with a web page to watch and talk to it.
+A bimanual YAM on LiveKit Portal, simulated or real, and an agent that drives
+it by writing Python, with a web page to watch and talk to it.
 
-The robot is [abc-sim](https://github.com/amazon-far/abc)'s MuJoCo YAM running
-`put_plastic_bottles_in_bin`, with the real rig's three cameras and their depth.
+The robot is either [abc-sim](https://github.com/amazon-far/abc)'s MuJoCo YAM
+running `put_plastic_bottles_in_bin`, or a real ABC rig: two i2rt YAM arms and
+three RealSense cameras. Both offer the same RPCs, state and camera tracks, so
+a caller (the agent included) can't tell them apart; `get_task` says which.
 The agent runs the plan-then-one-cell loop its model was trained on: each reply
 is a short plan and one Python cell, the cell runs against the robot, and the
 next turn reports what it printed, the motions it made, the robot's state and
@@ -15,7 +17,9 @@ yamkit/
   __init__.py          LiveKit URL and tokens, from .env / .env.local
   robot/
     robot.yaml         Portal schema: two 6-joint arms with grippers, 3 cameras + depth
-    sim.py             the sim: workspace frame, IK planning, motions, cameras
+    rig.py             what both share: workspace frame, tool, IK planning, motions, results
+    sim.py             abc-sim: physics, episodes, rendered cameras
+    real.py            the rig: i2rt arms on CAN, RealSense cameras (cameras.py)
     main.py            yam-robot: the Portal loop and the RPCs
   agent/
     main.py            yam-agent: the LiveKit agent, one per browser tab
@@ -40,12 +44,21 @@ cp .env.example .env   # LiveKit URL, key, secret and room; .env.local overrides
 
 ## Run
 
-The robot, on a Linux machine with a GPU (it renders headless with EGL):
+The robot, on a Linux machine with a GPU (the sim renders headless with EGL):
 
 ```bash
-uv sync --extra robot
+uv sync --extra sim
 uv run python ../abc/prepare.py --sim-task put_bottles   # once: the task's assets
-uv run yam-robot
+uv run yam-robot sim
+```
+
+Or the real rig. Its plans use abc-sim's kinematic model, so it needs the ABC
+checkout and its assets too:
+
+```bash
+uv sync --extra real
+uv run yam-robot real --can LEFT_SERIAL RIGHT_SERIAL --cameras TOP LEFT_WRIST RIGHT_WRIST \
+  --task "put the bottles in the bin"   # --can: adapter serials or canN; --cameras: RealSense serials
 ```
 
 The agent and the page, in the same room:
@@ -90,10 +103,13 @@ points straight down with the fingers closing along y.
 | `get_task`, `reset_environment {keep_arms?}` | the task's prompt; a new episode |
 
 Motions plan every target first: out of reach is error 4002 and nothing moves.
-They return how long they took, the physics steps, each arm's tracking error
-and warnings (an arm stopped short of its pose; something between the
-fingers). Motions, `release_stop` and `reset_environment` are for the active
-operator only.
+They return how long they took, the clock's steps (physics steps in the sim,
+control ticks on the rig), each arm's tracking error and warnings (an arm
+stopped short of its pose, and stays there; something between the fingers).
+Motions, `release_stop` and `reset_environment` are for the active operator
+only. The E-stop holds simulated arms where they are and lets real ones go limp
+under gravity compensation; on the rig, `reset_environment` moves the arms home
+and leaves the table to you.
 
 Depth tracks (`<camera>_depth`) carry RealSense hue colorization between the
 schema's `meta.min_m` and `meta.max_m`; `meta.note` says how to decode it.
