@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+/* The LiveKit Robotics Playground's dark tokens. */
+@font-face {
+  font-family: 'CommitMono';
+  src: url('/fonts/commit-mono.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@theme {
+  --color-bg0: #000;
+  --color-bg1: #070707;
+  --color-bg2: #131313;
+  --color-bg3: #1f1f1f;
+  --color-fg0: #fff;
+  --color-fg1: #ccc;
+  --color-fg2: #b2b2b2;
+  --color-fg3: #999;
+  --color-fg4: #666;
+  --color-accent1: #1fd5f9;
+  --color-accent-secondary: #dc85ff;
+  --color-bg-accent: #051518;
+  --color-separator1: #202020;
+  --color-separator2: #30302f;
+  --color-serious: #ff7566;
+  --color-bg-serious: #1f0e0b;
+  --color-separator-serious: #421510;
+  --font-mono: 'CommitMono', ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg0 text-fg2 antialiased;
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-separator2) transparent;
+}
+
+/* Python, lightly. */
+.tok-kw { color: var(--color-accent1); }
+.tok-str { color: var(--color-accent-secondary); }
+.tok-num { color: #f5c26b; }
+.tok-com { color: var(--color-fg4); font-style: italic; }
+.tok-fn { color: var(--color-fg0); }

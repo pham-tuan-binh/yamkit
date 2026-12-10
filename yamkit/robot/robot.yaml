@@ -1,0 +1,58 @@
+# Bimanual YAM (MolmoBot kit), simulated in abc-sim (MuJoCo) with the real rig's
+# cameras and depth. Joints in radians, gripper normalized 0..1.
+# range_min/range_max: joint limits from the i2rt YAM model.
+
+version: 2
+meta: { description: "Simulated (abc-sim): two YAM arms with linear grippers, two wrist cameras and one top camera, each with depth. It always runs one task: get_task says which" }
+
+state:
+  - group: left_arm
+    rate: 30
+    fields: &left_arm
+      - { name: left_joint_1, dtype: f32, meta: { unit: rad, range_min: -2.618, range_max: 3.1416 } }
+      - { name: left_joint_2, dtype: f32, meta: { unit: rad, range_min: 0.0, range_max: 3.6652 } }
+      - { name: left_joint_3, dtype: f32, meta: { unit: rad, range_min: 0.0, range_max: 3.1416 } }
+      - { name: left_joint_4, dtype: f32, meta: { unit: rad, range_min: -1.693, range_max: 1.5708 } }
+      - { name: left_joint_5, dtype: f32, meta: { unit: rad, range_min: -1.5708, range_max: 1.5708 } }
+      - { name: left_joint_6, dtype: f32, meta: { unit: rad, range_min: -2.0944, range_max: 2.0944 } }
+      - { name: left_gripper, dtype: f32, meta: { unit: "0 closed, 1 open", range_min: 0.0, range_max: 1.0 } }
+  - group: right_arm
+    rate: 30
+    fields: &right_arm
+      - { name: right_joint_1, dtype: f32, meta: { unit: rad, range_min: -2.618, range_max: 3.1416 } }
+      - { name: right_joint_2, dtype: f32, meta: { unit: rad, range_min: 0.0, range_max: 3.6652 } }
+      - { name: right_joint_3, dtype: f32, meta: { unit: rad, range_min: 0.0, range_max: 3.1416 } }
+      - { name: right_joint_4, dtype: f32, meta: { unit: rad, range_min: -1.693, range_max: 1.5708 } }
+      - { name: right_joint_5, dtype: f32, meta: { unit: rad, range_min: -1.5708, range_max: 1.5708 } }
+      - { name: right_joint_6, dtype: f32, meta: { unit: rad, range_min: -2.0944, range_max: 2.0944 } }
+      - { name: right_gripper, dtype: f32, meta: { unit: "0 closed, 1 open", range_min: 0.0, range_max: 1.0 } }
+
+action:
+  - group: left_arm
+    rate: 30
+    max_age_ms: 200   # older than this, the arm holds its last command
+    fields: *left_arm
+  - group: right_arm
+    rate: 30
+    max_age_ms: 200
+    fields: *right_arm
+
+# Depth is aligned to its color camera and sent as RealSense hue colorization, linear
+# between meta.min_m and meta.max_m. meta.note says how to decode it: peers read it
+# from the schema, as the agent's model does, so it is written for them.
+videos:
+  - { name: left_wrist, codec: h264, rate: 30, width: 640, height: 480 }
+  - { name: right_wrist, codec: h264, rate: 30, width: 640, height: 480 }
+  - { name: top, codec: h264, rate: 30, width: 640, height: 480 }
+  - { name: left_wrist_depth, codec: h264, rate: 30, width: 640, height: 480,
+      meta: { encoding: realsense_hue, min_m: 0.07, max_m: 0.5, note: &depth_note "Depth in metres, colorized as RealSense hue (librealsense: Depth image compression by colorization), aligned to its color camera. Per pixel, with r, g, b as ints 0-255: if r >= g and r >= b, d = g - b when g >= b, else g - b + 1529; elif g >= r and g >= b, d = b - r + 510; else d = r - g + 1020. Then depth_m = min_m + (max_m - min_m) * d / 1529. Black (every channel under about 48) is no depth. Video compression blurs colors at object edges: take the median over a patch there." } }
+  - { name: right_wrist_depth, codec: h264, rate: 30, width: 640, height: 480,
+      meta: { encoding: realsense_hue, min_m: 0.07, max_m: 0.5, note: *depth_note } }
+  - { name: top_depth, codec: h264, rate: 30, width: 640, height: 480,
+      meta: { encoding: realsense_hue, min_m: 0.3, max_m: 2.0, note: *depth_note } }
+
+views:
+  - { name: teleop, rate: 30, include: [left_arm, right_arm, left_wrist, right_wrist, top] }
+  - name: policy
+    rate: 10
+    include: [left_arm, right_arm, left_wrist, right_wrist, top, left_wrist_depth, right_wrist_depth, top_depth]

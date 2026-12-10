@@ -1,0 +1,57 @@
+[project]
+name = "yamkit"
+version = "0.1.0"
+description = "A simulated bimanual YAM on LiveKit Portal, and an agent that drives it by writing code"
+requires-python = ">=3.12"
+dependencies = [
+    "livekit-portal",
+    "livekit-api>=1.0",
+    "python-dotenv>=1",
+]
+
+[project.optional-dependencies]
+robot = ["abc-minimal", "numpy"]  # abc-sim: the ABC project's MuJoCo YAM
+agent = ["livekit-agents>=1.9", "numpy", "pillow"]  # 1.9: async tools that free the agent; numpy, pillow: the cells
+observer = ["rerun-sdk>=0.26"]
+dream = ["dreamlabs-client>=1.1.17", "dreamlabs", "pillow"]  # dreamlabs: the YAM IK/FK the client's `ik` key needs
+
+[project.scripts]
+yam-robot = "yamkit.robot.main:main"
+yam-agent = "yamkit.agent.main:main"
+yam-observer = "yamkit.observer:main"
+dream-1 = "yamkit.dream1:main"
+
+[tool.uv.sources]
+# Portal v0.4 is unreleased: use the checkout next to this project.
+livekit-portal = { path = "../portal/portal/python/packages/livekit-portal", editable = true }
+# The ABC repo (github.com/amazon-far/abc), checked out next to this project:
+# its sim assets download into the checkout (`prepare.py --sim-task ...`).
+abc-minimal = { path = "../abc", editable = true }
+torch = { index = "pytorch-cu128" }  # abc-minimal pins a CUDA build of torch
+torchcodec = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv]
+override-dependencies = ["mujoco~=3.8.0", "tyro>=1.0.5"]  # as abc-minimal's own build
+# mjviser 0.0.17 needs mujoco-core (MuJoCo 4), whose files overwrite MuJoCo 3.8's.
+constraint-dependencies = ["mjviser<0.0.17"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["yamkit"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

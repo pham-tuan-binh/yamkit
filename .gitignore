@@ -1,0 +1,5 @@
+.venv/
+.env
+.env.local
+__pycache__/
+.ruff_cache/
