@@ -1,16 +1,19 @@
 # yamkit
 
-A bimanual YAM on LiveKit Portal, simulated or real, and an agent that drives
-it by writing Python, with a web page to watch and talk to it.
+A bimanual YAM on LiveKit Portal, simulated or real, and our post-trained model
+driving it by writing Python, with a web page to watch it and give it tasks.
 
 The robot is either [abc-sim](https://github.com/amazon-far/abc)'s MuJoCo YAM
 running `put_plastic_bottles_in_bin`, or a real ABC rig: two i2rt YAM arms and
 three RealSense cameras. Both offer the same RPCs, state and camera tracks, so
 a caller (the agent included) can't tell them apart; `get_task` says which.
-The agent runs the plan-then-one-cell loop its model was trained on: each reply
-is a short plan and one Python cell, the cell runs against the robot, and the
-next turn reports what it printed, the motions it made, the robot's state and
-the images.
+The agent runs the loop the model was trained and evaluated in (abc-halo's
+`abc_code` environment, deployment mode): each reply is a short plan and one
+Python cell, the cell runs against the robot, and the next turn reports what it
+printed, the motions it made, the robot's state and the images, in the
+harness's own words. Only the model's `done()` ends an episode, apart from a
+silent cap of 20 cells and a 40 s motion budget; nothing tells the model whether
+the task passed.
 
 ```
 yamkit/
@@ -27,8 +30,7 @@ yamkit/
     relay.py           joint states to the page, from a Portal observer
     system_prompt.txt
   observer.py          yam-observer: every stream in Rerun
-  dream1.py            dream-1: a Portal operator running Dream Labs' Dream-1 policy
-web/                   the page: chat and cells on the left, cameras and joints on the right
+web/                   the page, in the look of our Space: cameras on the left, the turns on the right
 scripts/rsync_robot.sh copy this project and Portal to a GPU machine
 ```
 
@@ -39,8 +41,20 @@ its native library (`bash scripts/build_ffi_python.sh` there). abc-sim comes
 from the ABC repo checked out at `../abc` (commit `d0832d1`).
 
 ```bash
-cp .env.example .env   # LiveKit URL, key, secret and room; .env.local overrides it
+cp .env.example .env   # LiveKit URL, key, secret and room; the model's endpoint; .env.local overrides it
 ```
+
+The model is any OpenAI-compatible chat endpoint, set in `.env`:
+
+```bash
+LLM_BASE_URL=http://<ip>:8000/v1   # our vLLM server prints it (abc-halo/experiments/serve)
+LLM_API_KEY=<the key the server was started with>
+LLM_MODEL=abc-selfwin              # the served model name
+```
+
+The agent sends what our evals send: the harness's system prompt, temperature
+0.7, top-p 0.95, at most 1,536 new tokens, every image of the episode up to the
+last 24. `YAM_MOTION_BUDGET_S` (default 40) is the motion time an episode gets.
 
 ## Run
 
@@ -77,7 +91,6 @@ Optional peers:
 
 ```bash
 uv run --inexact --extra observer yam-observer   # Rerun, on a machine with a display
-uv run --inexact --extra dream dream-1           # needs DREAM_API_KEY
 ```
 
 `scripts/rsync_robot.sh user@host` copies the project to `~/workspace/yamkit` on

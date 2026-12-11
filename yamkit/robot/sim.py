@@ -16,7 +16,6 @@ import numpy as np
 from .rig import Rig
 
 TASK = "put_plastic_bottles_in_bin"
-SUCCESS_HOLD_S = 3  # sim seconds to show a success before a new episode
 CAMERAS = {"top": "top", "left_wrist": "left", "right_wrist": "right"}  # schema video -> sim camera
 
 # RealSense's hue colormap, from Intel's "Depth image compression by colorization"
@@ -85,10 +84,7 @@ class SimRig(Rig):
         if info.get("task_success") and self.success_at is None:
             self.success, self.success_at = True, self.time
             print(f"[sim] success at {self.time:.1f} s", flush=True)
-        # A success is shown a moment, then a new episode; otherwise the scene stays as it is
-        # until reset_environment: an agent's episode can run long.
-        if self.success_at is not None and self.time - self.success_at > SUCCESS_HOLD_S and not self.motion:
-            self.reset()
+        # The scene stays as it is until reset_environment: the model ends its own episode.
         return self.read(), self.render()
 
     def render(self) -> dict[str, np.ndarray]:

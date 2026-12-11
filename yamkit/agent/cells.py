@@ -9,8 +9,9 @@ plain synchronous Python, run on a thread; the robot calls reach the
 environment's event loop from there.
 
 `await _cell(code)` runs one cell; `await _observe()` only looks. Each sends
-one dict the agent builds the turn from: `output`, `motions` (one line each),
-`shown` images, the fresh `top` view, the robot's `state` and `done`.
+one dict the agent builds the turn from: `status` (ok, error, unreachable or
+rejected), `output` (what the cell printed), `error`, `motions` (one line
+each), `motion_s` (their total time), `shown` images, the fresh `top` view, the robot's `state` and `done`.
 `_new_namespace()` starts a fresh interpreter, for a new episode.
 """
 import asyncio
@@ -150,7 +151,8 @@ def _motion(raw):
 def _motion_line(n, raw):
     errors = ", ".join(f"{side} {raw['tracking_error'][side]['pos_m'] * 1000:.1f}mm/"
                        f"{math.degrees(raw['tracking_error'][side]['rot_rad']):.1f}deg" for side in ("left", "right"))
-    line = (f"  {n}. {raw['status']} | {raw['duration_s']:.2f}s | {raw['steps']} steps | "
+    # Steps at the simulator's 500 per second, as in training: a real rig counts control ticks instead.
+    line = (f"  {n}. {raw['status']} | {raw['duration_s']:.2f}s | {round(raw['duration_s'] * 500)} steps | "
             f"waypoints {raw['waypoints']} | tracking err {errors} | "
             f"grippers L {raw['grippers']['left']:.2f} R {raw['grippers']['right']:.2f}")
     return line + "".join(f"\n     WARNING: {warning}" for warning in raw["warnings"])
@@ -292,9 +294,10 @@ def _png(rgb):
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-async def _observe(output=None):
+async def _observe(output="", status="ok", error=""):
     """Send the turn: the robot's state and a fresh top view, after what the cell did."""
-    result = {"output": output, "done": _done, "state": None, "top": None,
+    result = {"status": status, "output": output, "error": error, "done": _done, "state": None, "top": None,
+              "motion_s": sum(raw["duration_s"] for raw in _motions),
               "motions": [_motion_line(n, raw) for n, raw in enumerate(_motions, 1)],
               "shown": [{"camera": c, "label": label, "png": _png(rgb)} for c, label, rgb in _shown]}
     try:
@@ -314,7 +317,7 @@ async def _cell(code):
     global _loop, _shown, _motions, _done
     _loop, _shown, _motions, _done = asyncio.get_running_loop(), [], [], None
     if len(code) > MAX_CELL_CHARS:
-        await _observe(f"Cell rejected: it is {len(code)} characters; a cell is at most {MAX_CELL_CHARS}.")
+        await _observe(status="rejected", error=f"the cell is {len(code)} characters; a cell is at most {MAX_CELL_CHARS}")
         return
     printed = io.StringIO()
 
@@ -322,6 +325,7 @@ async def _cell(code):
         with contextlib.redirect_stdout(printed):
             exec(compile(code, "<cell>", "exec"), _ns)
 
+    status, error = "ok", ""
     try:
         await asyncio.to_thread(run)
     except Exception as e:  # noqa: BLE001
@@ -330,9 +334,9 @@ async def _cell(code):
         lines = code.splitlines()
         trace = "".join(f'  File "<cell>", line {f.lineno}\n    {lines[f.lineno - 1].strip()}\n'
                         for f in frames if f.lineno and f.lineno <= len(lines))
-        error = "".join(traceback.format_exception_only(type(e), e)).rstrip()
-        print(f"Traceback (most recent call last):\n{trace}{error}", file=printed)
+        status = "unreachable" if isinstance(e, UnreachableError) else "error"
+        error = f"Traceback (most recent call last):\n{trace}" + "".join(traceback.format_exception_only(type(e), e)).rstrip()
     output = printed.getvalue().rstrip()
     if len(output) > MAX_OUTPUT_CHARS:
         output = output[:MAX_OUTPUT_CHARS] + f"\n... (output cut at {MAX_OUTPUT_CHARS} characters)"
-    await _observe(output)
+    await _observe(output, status, error)

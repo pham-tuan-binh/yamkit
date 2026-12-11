@@ -1,70 +1,48 @@
 import { type TrackReference, VideoTrack } from '@livekit/components-react';
 import type { RemoteParticipant } from 'livekit-client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { type Samples, trackOf } from '../session';
-import { Splitter } from './Splitter';
 
-/** As the Rerun observer lays it out: color cameras, their depth beneath,
- * then each arm's joints with the executed actions overlaid. */
-const CAMERAS = ['left_wrist', 'top', 'right_wrist'];
 const ARMS = ['left_arm', 'right_arm'];
 
-/** One flat grid, 1px lines between its cells: the six camera feeds fill their cells (cropped to fit), and the
- * boundary with the plots below drags to give either more height. */
-export function Viewer({ robot, samples }: { robot?: RemoteParticipant; samples: Samples }) {
-  const [cameras, setCameras] = useState(() => Number(localStorage.getItem('camera-share')) || 0.62);
+/** The stage: the cameras the model sees. The top view large, the two wrist views beside it; the joint plots
+ * slide over the bottom when asked for. */
+export function Stage({ robot, samples, plots, onClosePlots }: { robot?: RemoteParticipant; samples: Samples; plots: boolean; onClosePlots: () => void }) {
   return (
-    <div className="relative grid h-full min-h-0 gap-px bg-separator2" style={{ gridTemplateRows: `${cameras}fr ${1 - cameras}fr` }}>
-      <div className="grid min-h-0 grid-cols-3 grid-rows-2 gap-px">
-        {CAMERAS.map((c) => (
-          <Camera key={c} robot={robot} name={c} label={c.replace('_', ' ')} />
-        ))}
-        {CAMERAS.map((c) => (
-          <Camera key={`${c}_depth`} robot={robot} name={`${c}_depth`} label={`${c.replace('_', ' ')} depth`} />
-        ))}
-      </div>
-      <div className="grid min-h-0 grid-cols-2 gap-px">
-        {ARMS.map((a) => (
-          <Plot key={a} group={a} samples={samples} />
-        ))}
-      </div>
-      <Splitter
-        vertical={false}
-        at={`${cameras * 100}%`}
-        onDrag={(y, total) => setCameras(Math.min(Math.max(y / total, 0.2), 0.85))}
-        onDone={() => localStorage.setItem('camera-share', String(cameras))}
-      />
-    </div>
-  );
-}
-
-function Tile({ label, children, live }: { label: string; children?: React.ReactNode; live: boolean }) {
-  return (
-    <div className="relative min-h-0 overflow-hidden bg-bg0">
-      {children}
-      <span className="absolute bottom-2 left-2 bg-bg0/65 px-2 py-0.5 font-mono text-[11px] text-fg1 backdrop-blur">
-        {label}
-      </span>
-      {!live && (
-        <span className="absolute inset-0 grid place-content-center font-mono text-[11px] uppercase tracking-[0.14em] text-fg4">
-          no signal
-        </span>
+    <div className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2 gap-3">
+      <Camera robot={robot} name="top" label="top" className="row-span-2" />
+      <Camera robot={robot} name="left_wrist" label="left wrist" dot="bg-left" />
+      <Camera robot={robot} name="right_wrist" label="right wrist" dot="bg-right" />
+      {plots && (
+        <div className="absolute inset-x-0 bottom-0 grid h-[42%] grid-cols-2 gap-3 rounded-l bg-[rgba(12,14,16,0.92)] p-3 backdrop-blur">
+          {ARMS.map((a) => (
+            <Plot key={a} group={a} samples={samples} />
+          ))}
+          <button type="button" onClick={onClosePlots} title="Close the plots" className="absolute right-2 top-2 grid size-8 place-content-center rounded-s text-muted hover:bg-raised2 hover:text-strong">
+            ✕
+          </button>
+        </div>
       )}
     </div>
   );
 }
 
-function Camera({ robot, name, label }: { robot?: RemoteParticipant; name: string; label: string }) {
+function Camera({ robot, name, label, dot, className = '' }: { robot?: RemoteParticipant; name: string; label: string; dot?: string; className?: string }) {
   const ref = trackOf(robot, name);
   const live = !!ref?.publication.track;
   return (
-    <Tile label={label} live={live}>
+    <div className={`relative min-h-0 overflow-hidden rounded-l bg-stage ${className}`}>
       {live && <VideoTrack trackRef={ref as TrackReference} className="size-full object-cover" />}
-    </Tile>
+      <span className="absolute left-3 top-3 flex items-center gap-2 rounded-s bg-[rgba(12,14,16,0.72)] px-2 py-1 text-xs text-fg">
+        {dot && <span className={`size-2 rounded-full ${dot}`} />}
+        {label}
+      </span>
+      {!live && <span className="absolute inset-0 grid place-content-center text-s text-muted">no picture yet</span>}
+    </div>
   );
 }
 
-const COLORS = ['#1fd5f9', '#dc85ff', '#f5c26b', '#5be49b', '#ff7566', '#7c9cff', '#e6e6e6'];
+const COLORS = ['#5b9cf6', '#e8964e', '#b48cf2', '#46b97a', '#d6a13d', '#e0605a', '#d4d9de'];
 const WINDOW_US = 10e6;
 
 /** A round grid step near `raw`: 1, 2 or 5 times a power of ten. */
@@ -79,6 +57,7 @@ function formatTick(v: number, step: number) {
   return (Math.abs(v) < step / 1e6 ? 0 : v).toFixed(digits);
 }
 
+/** One arm's joints over the last 10 seconds: measured (solid) and commanded (dashed). */
 function Plot({ group, samples }: { group: string; samples: Samples }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const legend = useRef<HTMLDivElement>(null);
@@ -132,21 +111,21 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
       const y = (v: number) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
       const px = (v: number) => Math.round(v) + 0.5; // crisp 1px lines
 
-      // The grid, as Rerun draws it: major lines at round values, fainter ones between.
+      // Major lines at round values, fainter ones between.
       const step = niceStep((hi - lo) / Math.max(2, Math.floor((bottom - top) / 48)));
-      g.font = '10px CommitMono, ui-monospace, monospace';
+      g.font = '11px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
       g.lineWidth = 1;
       g.textBaseline = 'middle';
       g.textAlign = 'right';
       for (let v = Math.ceil(lo / (step / 2)) * (step / 2); v <= hi; v += step / 2) {
         const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
-        g.strokeStyle = major ? '#262626' : '#151515';
+        g.strokeStyle = major ? '#23282d' : '#1a1e22';
         g.beginPath();
         g.moveTo(left, px(y(v)));
         g.lineTo(right, px(y(v)));
         g.stroke();
         if (major) {
-          g.fillStyle = '#666';
+          g.fillStyle = '#5d656e';
           g.fillText(formatTick(v, step), left - 6, y(v));
         }
       }
@@ -155,13 +134,13 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
       g.textAlign = 'center';
       for (let sec = 0; sec <= WINDOW_US / 1e6; sec++) {
         const at = px(x(end - sec * 1e6));
-        g.strokeStyle = sec % 2 === 0 ? '#262626' : '#151515';
+        g.strokeStyle = sec % 2 === 0 ? '#23282d' : '#1a1e22';
         g.beginPath();
         g.moveTo(at, top);
         g.lineTo(at, bottom);
         g.stroke();
         if (sec % 2 === 0 && sec < WINDOW_US / 1e6) {
-          g.fillStyle = '#666';
+          g.fillStyle = '#5d656e';
           g.textAlign = sec === 0 ? 'right' : 'center'; // 'now' sits on the right edge
           g.fillText(sec === 0 ? 'now' : `-${sec}s`, at, bottom + 5);
         }
@@ -199,13 +178,16 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
   }, [group, samples]);
 
   return (
-    <div className="relative min-h-0 overflow-hidden bg-bg0">
+    <div className="relative min-h-0 overflow-hidden">
       <canvas ref={canvas} className="absolute inset-0 size-full" />
-      <div className="pointer-events-none absolute inset-x-2.5 top-2 flex items-center gap-3">
-        <span className="font-mono text-[11px] text-fg1">{group.replace('_', ' ')}</span>
-        <div ref={legend} className="flex gap-2 font-mono text-[10px]" />
+      <div className="pointer-events-none absolute inset-x-2 top-1 flex items-center gap-3 pr-8">
+        <span className="flex items-center gap-2 text-xs text-fg">
+          <span className={`size-2 rounded-full ${group.startsWith('left') ? 'bg-left' : 'bg-right'}`} />
+          {group.replace('_', ' ')}
+        </span>
+        <div ref={legend} className="flex gap-2 font-mono text-xs" />
         <span className="grow" />
-        <span className="font-mono text-[10px] text-fg4">— state · - - action</span>
+        <span className="font-mono text-xs text-faint">— measured · - - commanded</span>
       </div>
     </div>
   );

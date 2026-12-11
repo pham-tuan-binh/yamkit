@@ -18,14 +18,14 @@ export type Shown = { tag: string; src: string };
 export type Item =
   | { kind: 'user'; id: string; text: string }
   | { kind: 'agent'; id: string; text: string; done: boolean }
-  | { kind: 'cell'; id: string; n: number; code: string; text?: string; images: Shown[]; done?: string | null; running: boolean }
+  | { kind: 'cell'; id: string; n: number; code: string; text?: string; images: Shown[]; done?: string | null; status?: string; running: boolean }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'error' };
 
 export type Sample = { kind: 'state' | 'action'; group: string; ts: number; values: Record<string, number>; fields?: string[] };
 
 type CodeEvent =
   | { t: 'cell'; id: string; n: number; code: string }
-  | { t: 'result'; id: string; text: string; images: Shown[]; done: string | null }
+  | { t: 'result'; id: string; text: string; images: Shown[]; done: string | null; status: string }
   | { t: 'notice'; text: string };
 
 const ROLE = 'lk.portal.role';
@@ -121,7 +121,7 @@ export function useYamSession() {
       else
         update((xs) =>
           xs.map((x) =>
-            x.kind === 'cell' && x.id === ev.id ? { ...x, text: ev.text, images: ev.images, done: ev.done, running: false } : x,
+            x.kind === 'cell' && x.id === ev.id ? { ...x, text: ev.text, images: ev.images, done: ev.done, status: ev.status, running: false } : x,
           ),
         );
     });
@@ -163,8 +163,9 @@ export function useYamSession() {
 
   const send = useCallback(
     async (text: string) => {
-      if (!agent) return notice('No agent in the room yet.', 'error');
-      update((xs) => [...xs, { kind: 'user', id: `u${seq.current++}`, text }]);
+      if (!agent) return notice('No model in the room yet.', 'error');
+      // A task is a new episode: the column starts over with its goal.
+      update(() => [{ kind: 'user', id: `u${seq.current++}`, text }]);
       try {
         await room.localParticipant.sendText(text, { topic: 'lk.chat', destinationIdentities: [agent.identity] });
       } catch (e) {

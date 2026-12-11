@@ -1,7 +1,7 @@
 """The YAM over a LiveKit Portal session, simulated or real, with one interface.
 
-`yam-robot sim`: abc-sim's MuJoCo YAM; a new episode starts once the task
-succeeds, or on reset_environment. `yam-robot real --can ... --cameras ...`: the
+`yam-robot sim`: abc-sim's MuJoCo YAM; a new episode starts on
+reset_environment. `yam-robot real --can ... --cameras ...`: the
 rig. Each tick: command the arms (a motion's next target, else the active
 operator's latest action), then send state and every camera, color and depth.
 """

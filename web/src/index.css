@@ -1,32 +1,31 @@
 @import 'tailwindcss';
 
-/* The LiveKit Robotics Playground's dark tokens. */
-@font-face {
-  font-family: 'CommitMono';
-  src: url('/fonts/commit-mono.woff2') format('woff2-variations');
-  font-weight: 100 900;
-  font-display: swap;
-}
-
+/* The look of the ABC Code-as-Policy Space (abc-halo/space/web: base.css, minimal.css). Dark only. Two surface
+   levels (the page, and the raised code and menus), no borders at rest, one accent for the current turn and the
+   primary action. Left arm blue, right arm orange, everywhere. */
 @theme {
-  --color-bg0: #000;
-  --color-bg1: #070707;
-  --color-bg2: #131313;
-  --color-bg3: #1f1f1f;
-  --color-fg0: #fff;
-  --color-fg1: #ccc;
-  --color-fg2: #b2b2b2;
-  --color-fg3: #999;
-  --color-fg4: #666;
-  --color-accent1: #1fd5f9;
-  --color-accent-secondary: #dc85ff;
-  --color-bg-accent: #051518;
-  --color-separator1: #202020;
-  --color-separator2: #30302f;
-  --color-serious: #ff7566;
-  --color-bg-serious: #1f0e0b;
-  --color-separator-serious: #421510;
-  --font-mono: 'CommitMono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --color-app: #0b0d0f;
+  --color-stage: #111417;
+  --color-raised: #15181c;
+  --color-raised2: #1c2025;
+  --color-fg: #d4d9de;
+  --color-strong: #f1f4f6;
+  --color-muted: #8b949e;
+  --color-faint: #5d656e;
+  --color-accent: #5b9cf6;
+  --color-ok: #46b97a;
+  --color-warn: #d6a13d;
+  --color-bad: #e0605a;
+  --color-left: #5b9cf6;
+  --color-right: #e8964e;
+  --radius-s: 8px;
+  --radius-l: 12px;
+  --text-xs: 12px;
+  --text-s: 13px;
+  --text-m: 15px;
+  --text-l: 18px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 html,
@@ -36,18 +35,43 @@ body,
 }
 
 body {
-  @apply bg-bg0 text-fg2 antialiased;
+  @apply bg-app font-sans text-s text-fg antialiased;
   color-scheme: dark;
+  overflow: hidden;
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-separator2) transparent;
+  scrollbar-color: #30363d transparent;
 }
 
-/* Python, lightly. */
-.tok-kw { color: var(--color-accent1); }
-.tok-str { color: var(--color-accent-secondary); }
-.tok-num { color: #f5c26b; }
-.tok-com { color: var(--color-fg4); font-style: italic; }
-.tok-fn { color: var(--color-fg0); }
+::selection {
+  background: rgba(91, 156, 246, 0.16);
+}
+
+button:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* The column's bottom edge fades instead of cutting a line. */
+.fade-bottom {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+details > summary {
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Python, in the Space's colours. */
+.tok-kw { color: #c792ea; }
+.tok-str { color: #a5d6a7; }
+.tok-num { color: #f2b880; }
+.tok-com { color: #6b737c; }
+.tok-fn { color: #82b1ff; }

@@ -12,15 +12,13 @@ dependencies = [
 [project.optional-dependencies]
 sim = ["abc-minimal", "numpy"]  # abc-sim: the ABC project's MuJoCo YAM
 real = ["i2rt", "pyrealsense2>=2.55", "mujoco", "numpy"]  # mujoco: the plans, on abc-sim's model
-agent = ["livekit-agents>=1.9", "numpy", "pillow"]  # 1.9: async tools that free the agent; numpy, pillow: the cells
+agent = ["livekit-agents>=1.9", "openai>=1.50", "numpy", "pillow"]  # openai: the model's endpoint; numpy, pillow: the cells
 observer = ["rerun-sdk>=0.26"]
-dream = ["dreamlabs-client>=1.1.17", "dreamlabs", "pillow"]  # dreamlabs: the YAM IK/FK the client's `ik` key needs
 
 [project.scripts]
 yam-robot = "yamkit.robot.main:main"
 yam-agent = "yamkit.agent.main:main"
 yam-observer = "yamkit.observer:main"
-dream-1 = "yamkit.dream1:main"
 
 [tool.uv.sources]
 # Portal v0.4 is unreleased: use the checkout next to this project.

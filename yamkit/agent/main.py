@@ -1,9 +1,15 @@
-"""The agent: runs a task as the model was trained to, in text with the web page.
+"""The agent: runs a task as the model was trained and evaluated, with the web page.
 
 The loop, per task the page sends: the model replies with a short plan and one
 Python block; the first block runs as a cell in a Portal CodeEnvironment,
 against the trained interface (cells.py); the next user turn says what
-happened. Until a cell calls done(), a reply has no code, or MAX_CELLS cells.
+happened, in the words of the training harness (abc-halo's `abc_code`
+environment, deployment mode). Until a cell calls done(), a reply has no code,
+MAX_CELLS cells (a cap the model is never told), or the motion budget runs out.
+Nothing tells the model whether the task succeeded.
+
+The model is any OpenAI-compatible chat endpoint: LLM_BASE_URL, LLM_API_KEY and
+LLM_MODEL in the environment (.env), sampled as our evals sample it.
 
 The page's token server dispatches one agent per browser tab into the robot's
 room (LIVEKIT_ROOM). The agent reads the page's messages on `lk.chat` and
@@ -24,17 +30,26 @@ from pathlib import Path
 from typing import Any
 
 from livekit import rtc
-from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli, inference, llm
+from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 from livekit.portal import CodeEnvironment
+from openai import AsyncOpenAI
 
 from yamkit import token, url
 
 AGENT_NAME = os.environ.get("YAM_AGENT_NAME", "yam-agent")  # the page dispatches this name
-MODEL = "openai/gpt-6.2-astra"
+# The model: an OpenAI-compatible endpoint (our vLLM server prints its base URL and model name).
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:8000/v1")
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "EMPTY")
+LLM_MODEL = os.environ.get("LLM_MODEL", "abc-selfwin")
+# What the evals sample with; the sampler filters are sent off so the server takes none from the model's own config.
+SAMPLING = {"temperature": 0.7, "top_p": 0.95, "max_tokens": 1536}
+EXTRA_BODY = {"top_k": -1, "min_p": 0.0, "repetition_penalty": 1.0}
 HERE = Path(__file__).parent
 SYSTEM_PROMPT = (HERE / "system_prompt.txt").read_text()
 CELLS = (HERE / "cells.py").read_text()  # run once in the code environment
-MAX_CELLS = 20
+MAX_CELLS = 20  # silent: the model is never told
+STEPS_PER_S = 500  # the simulator's physics rate: the harness counts motion in these steps
+MOTION_BUDGET_S = float(os.environ.get("YAM_MOTION_BUDGET_S", "40"))  # the harness's 20,000 steps
 MAX_IMAGES = 24  # in a request; earlier ones become EARLIER_IMAGE
 EARLIER_IMAGE = "(an earlier image, no longer shown)"
 CELL_TIMEOUT_S = 300
@@ -46,48 +61,73 @@ logger = logging.getLogger("yam-agent")
 server = AgentServer()
 
 
-def state_lines(raw: dict | None) -> str:
+def steps_of(seconds: float) -> int:
+    return round(seconds * STEPS_PER_S)
+
+
+def state_lines(raw: dict | None, seconds: float) -> str:
+    """The robot state as the harness writes it (abc_rl `format_robot_state`)."""
     if raw is None:
         return "(robot state unavailable)"
 
     def vec(values: list[float]) -> str:
         return "[" + ", ".join(f"{v:.3f}" for v in values) + "]"
 
-    return "\n".join(
-        f"{side} arm: tool position {vec(a['position'])} m, quat (w,x,y,z) {vec(a['quat'])}, "
-        f"gripper opening {a['gripper']:.2f} (0=closed, 1=open), fingertip width {a['gripper_width_m'] * 1000:.1f} mm"
-        for side, a in ((s, raw[s]) for s in ("left", "right")))
+    arms = [f"- {side} arm: tool position {vec(a['position'])} m, quat (w,x,y,z) {vec(a['quat'])}, "
+            f"gripper opening {a['gripper']:.2f} (0=closed, 1=open), fingertip width {a['gripper_width_m'] * 1000:.1f} mm"
+            for side, a in ((s, raw[s]) for s in ("left", "right"))]
+    return "\n".join([*arms, f"- sim time {seconds:.2f} s, physics steps used {steps_of(seconds)}"])
 
 
 def tag(camera: str, label: str | None) -> str:
     return f"[image: camera {camera}]" if label is None else f"[image: camera {camera}, {label}]"
 
 
-def turn(task: str | None, cell: int, result: dict) -> tuple[str, list[tuple[str, str]]]:
-    """The user turn's text, and its images as (tag, png base64): the cell's
-    shown images, then the fresh top view."""
+def feedback(cell: int, result: dict, cell_seconds: float, seconds: float) -> str:
+    """What cell `cell` did, as the harness writes it (abc_rl `AbcCodeEnv._feedback`, turn counts hidden)."""
+    lines = [f"Cell {cell} status: {result['status']}"]
+    if result["done"] is not None:
+        lines.append(f"done() called{': ' + result['done'] if result['done'] else ''}")
+    if result["output"]:
+        lines.append("stdout:\n" + result["output"])
+    if result["error"]:
+        lines.append("error:\n" + result["error"])
+    motions = result.get("motions") or []
+    if motions:
+        lines += [f"motions ({len(motions)}):", *motions]
+    budget, used = steps_of(MOTION_BUDGET_S), steps_of(seconds)
+    lines.append(f"physics steps this cell: {steps_of(cell_seconds)}")
+    lines.append(f"budget: physics steps {used}/{budget} used ({max(0, budget - used)} left)")
+    shown = ", ".join(f"{s['camera']} ({s['label']})" if s["label"] is not None else s["camera"] for s in result["shown"])
+    if shown:
+        lines.append(f"shown images: {shown}")
+    lines.append("fresh views after the cell: top")
+    return "\n".join(lines)
+
+
+def turn(task: str | None, cell: int, result: dict, cell_seconds: float, seconds: float) -> tuple[str, list[tuple[str, str]]]:
+    """The user turn's text (abc_halo `first_turn_text` / `observation_text`), and its images as
+    (tag, png base64): the cell's shown images, then the fresh top view. `seconds` is the
+    episode's motion time so far, `cell_seconds` this cell's share."""
     images = [(tag(s["camera"], s["label"]), s["png"]) for s in result["shown"]]
     if task is not None:
         head = f"# Task\n{task}\n\nInitial observation (no cell has run yet)."
         top_label, ask = "auto:reset", "Write your first cell."
     else:
-        shown = ", ".join(f"{s['camera']} ({s['label']})" if s["label"] is not None else s["camera"]
-                          for s in result["shown"])
-        motions = result.get("motions") or []
-        head = "\n".join([f"# Result of cell {cell}", result["output"] or "(no output)",
-                          *([f"motions ({len(motions)}):", *motions] if motions else []),
-                          *([f"shown images: {shown}"] if shown else []), "fresh views after the cell: top"])
+        head = f"# Result of cell {cell}\n{feedback(cell, result, cell_seconds, seconds)}"
         top_label, ask = f"auto:after cell {cell}", "Write the next cell."
     if result["top"]:
         images.append((tag("top", top_label), result["top"]))
-    text = f"{head}\n\n# Robot state\n{state_lines(result['state'])}\n\n{ask}"
+    left = max(0, steps_of(MOTION_BUDGET_S) - steps_of(seconds))
+    budget = f"Motion budget remaining: {left} physics steps (~{left / STEPS_PER_S:.1f} s of simulated motion)."
+    text = f"{head}\n\n# Robot state\n{state_lines(result['state'], seconds)}\n\n# Budgets\n{budget}\n\n{ask}"
     return text, images[:3]
 
 
 class Session:
     def __init__(self, room: rtc.Room, env: CodeEnvironment) -> None:
         self.room, self.env = room, env
-        self.llm = inference.LLM(MODEL)
+        self.llm = AsyncOpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
         self.new_episode()
         self.task: asyncio.Task | None = None
         self.outbox: asyncio.Queue[str] = asyncio.Queue()
@@ -108,18 +148,17 @@ class Session:
     def publish(self, event: dict[str, Any]) -> None:
         self.outbox.put_nowait(json.dumps(event))
 
-    def publish_result(self, cell_id: str, text: str, images: list[tuple[str, str]], done: str | None) -> None:
-        """Under a cell's card on the page: the turn the model gets back, its text and images."""
-        self.publish({"t": "result", "id": cell_id, "text": text, "done": done,
+    def publish_result(self, cell_id: str, text: str, images: list[tuple[str, str]], result: dict) -> None:
+        """Under a cell on the page: the turn the model gets back, its text and images."""
+        self.publish({"t": "result", "id": cell_id, "text": text, "done": result["done"], "status": result["status"],
                       "images": [{"tag": t, "src": f"data:image/png;base64,{png}"} for t, png in images]})
 
     async def set_state(self, state: str) -> None:
         await self.room.local_participant.set_attributes({"lk.agent.state": state})
 
     def new_episode(self) -> None:
-        """Forget the episode: the next task starts from the system prompt alone."""
-        self.chat = llm.ChatContext()
-        self.chat.add_message(role="system", content=SYSTEM_PROMPT)
+        """Forget the episode: a task starts from the system prompt alone."""
+        self.messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     # The loop.
 
@@ -137,40 +176,51 @@ class Session:
     async def run(self, task: str) -> None:
         await self.set_state("thinking")
         try:
-            text, images = turn(task, 0, await self.observe("await _observe()"))
+            self.new_episode()  # every task is its own episode: a fresh conversation and interpreter
+            result = await self.observe("_new_namespace()\nawait _observe()")
+            seconds = 0.0  # the episode's motion time: the robot's clock also runs while the model thinks
+            text, images = turn(task, 0, result, 0.0, 0.0)
             cell_id = uuid.uuid4().hex[:12]
-            self.publish({"t": "cell", "id": cell_id, "n": 0, "code": ""})  # the observation's card
-            self.publish_result(cell_id, text, images, None)
+            self.publish({"t": "cell", "id": cell_id, "n": 0, "code": ""})  # the first observation
+            self.publish_result(cell_id, text, images, result)
             self.add_turn(text, images)
             for cell in range(1, MAX_CELLS + 1):
                 code = await self.reply()
                 if code is None:  # once, ask for the cell it skipped
-                    self.chat.add_message(role="user", content=NO_CELL)
+                    self.messages.append({"role": "user", "content": NO_CELL})
                     code = await self.reply()
                 if code is None:
-                    self.publish({"t": "notice", "text": "The agent stopped without writing a cell: "
-                                  "send it a message to go on."})
+                    self.publish({"t": "notice", "text": "The model stopped without writing a cell."})
                     return
                 cell_id = uuid.uuid4().hex[:12]
                 self.publish({"t": "cell", "id": cell_id, "n": cell, "code": code})
                 result = await self.observe(f"await _cell({code!r})")
-                text, images = turn(None, cell, result)
-                self.publish_result(cell_id, text, images, result["done"])
-                if result["done"] is not None:
+                seconds += result["motion_s"]
+                text, images = turn(None, cell, result, result["motion_s"], seconds)
+                self.publish_result(cell_id, text, images, result)
+                if result["done"] is not None:  # only the model ends its episode: nothing tells it the task passed
+                    detected = (result.get("state") or {}).get("success")
+                    if detected is not None and (await self.simulated()):
+                        self.publish({"t": "notice", "text": "The simulator's check, read after done(): "
+                                      + ("the task passed." if detected else "the task did not pass.")})
                     return
-                if (result.get("state") or {}).get("success"):
-                    self.publish({"t": "notice", "text": "The robot detected the task as complete."})
+                if seconds >= MOTION_BUDGET_S:
+                    self.publish({"t": "notice", "text": f"Stopped: the {MOTION_BUDGET_S:g} s motion budget is used up."})
                     return
                 self.add_turn(text, images)
             self.publish({"t": "notice", "text": f"Stopped after {MAX_CELLS} cells."})
         except asyncio.CancelledError:
-            self.chat.add_message(role="user", content="(The user stopped the episode.)")
             raise
         except Exception as e:
             logger.exception("episode failed")
             self.publish({"t": "notice", "text": f"Error: {e}"})
         finally:
             await self.set_state("listening")
+
+    async def simulated(self) -> bool:
+        result = await self.env.run_code("send_output({'task': await _call('get_task')})", wait_s=10)
+        return any(o.type == "json" and isinstance(o.value, dict) and (o.value.get("task") or {}).get("simulated")
+                   for o in result.outputs)
 
     async def observe(self, code: str) -> dict:
         """Run a cell (or only look) and return the result cells.py sent."""
@@ -185,42 +235,47 @@ class Session:
         raise RuntimeError(errors or "the cell sent no result")
 
     def add_turn(self, text: str, images: list[tuple[str, str]]) -> None:
-        content: list[Any] = [text]
+        """A user turn as the harness sends it: the text, then each image's tag and the image."""
+        content: list[dict[str, Any]] = [{"type": "text", "text": text}]
         for image_tag, png in images:
-            content += [image_tag, llm.ImageContent(image=f"data:image/png;base64,{png}")]
-        self.chat.add_message(role="user", content=content)
+            content += [{"type": "text", "text": image_tag},
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}}]
+        self.messages.append({"role": "user", "content": content})
 
     async def reply(self) -> str | None:
         """Stream the model's reply to the page; return its first Python block."""
         text = ""
-        await self.outbox.join()  # the cards before it reach the page first: the chat reads in order
+        await self.outbox.join()  # what came before reaches the page first: the page reads in order
         writer = await self.room.local_participant.stream_text(topic="lk.transcription")
         try:
-            async with self.llm.chat(chat_ctx=self.recent_images()) as stream:
-                async for chunk in stream:
-                    if chunk.delta and chunk.delta.content:
-                        text += chunk.delta.content
-                        await writer.write(chunk.delta.content)
+            stream = await self.llm.chat.completions.create(
+                model=LLM_MODEL, messages=self.recent_images(), stream=True, extra_body=EXTRA_BODY, **SAMPLING)
+            async for chunk in stream:
+                delta = chunk.choices[0].delta.content if chunk.choices else None
+                if delta:
+                    text += delta
+                    await writer.write(delta)
         finally:
             await writer.aclose()
             if text:
-                self.chat.add_message(role="assistant", content=text)
+                self.messages.append({"role": "assistant", "content": text})
         match = PYTHON.search(text)
         return match.group(1) if match else None
 
-    def recent_images(self) -> llm.ChatContext:
-        """The chat with only the last MAX_IMAGES images."""
-        chat, seen = self.chat.copy(), 0
-        for item in reversed(chat.items):
-            if item.type == "message":
-                content = list(item.content)
+    def recent_images(self) -> list[dict[str, Any]]:
+        """The messages with only the last MAX_IMAGES images, as the harness sends them."""
+        messages, seen = [], 0
+        for message in reversed(self.messages):
+            if isinstance(message["content"], list):
+                content = list(message["content"])
                 for i in reversed(range(len(content))):
-                    if isinstance(content[i], llm.ImageContent):
+                    if content[i]["type"] == "image_url":
                         seen += 1
                         if seen > MAX_IMAGES:
-                            content[i] = EARLIER_IMAGE
-                item.content = content
-        return chat
+                            content[i] = {"type": "text", "text": EARLIER_IMAGE}
+                message = {**message, "content": content}
+            messages.append(message)
+        return messages[::-1]
 
 
 class Relay:
