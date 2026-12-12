@@ -18,8 +18,8 @@
   --color-bad: #e0605a;
   --color-left: #5b9cf6;
   --color-right: #e8964e;
-  --radius-s: 8px;
-  --radius-l: 12px;
+  --radius-sm: 8px;
+  --radius-lg: 12px;
   --text-xs: 12px;
   --text-s: 13px;
   --text-m: 15px;
@@ -75,3 +75,42 @@ details > summary::-webkit-details-marker {
 .tok-num { color: #f2b880; }
 .tok-com { color: #6b737c; }
 .tok-fn { color: #82b1ff; }
+
+/* An indeterminate bar: a third of the track sweeping across. */
+@keyframes loading-bar {
+  from { left: -33%; }
+  to { left: 100%; }
+}
+.loading-bar {
+  animation: loading-bar 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-bar { animation: none; left: 33%; }
+}
+
+/* Text with a light passing over it, left to right: the column's "working". */
+.shimmer {
+  color: transparent;
+  background: linear-gradient(90deg, var(--color-faint) 0%, var(--color-faint) 40%, var(--color-strong) 50%, var(--color-faint) 60%, var(--color-faint) 100%);
+  background-size: 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: shimmer 2s linear infinite;
+}
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer { animation: none; color: var(--color-muted); background: none; }
+}
+
+/* Scrolls without showing a bar. */
+.no-scrollbar,
+.no-scrollbar * {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar,
+.no-scrollbar *::-webkit-scrollbar {
+  display: none;
+}

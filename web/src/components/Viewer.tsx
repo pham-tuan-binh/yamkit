@@ -1,42 +1,76 @@
 import { type TrackReference, VideoTrack } from '@livekit/components-react';
 import type { RemoteParticipant } from 'livekit-client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { GAP } from '../layout';
 import { type Samples, trackOf } from '../session';
+import { Splitter } from './Splitter';
 
+const CAMERAS: [string, string][] = [['left_wrist', 'left wrist'], ['top', 'top'], ['right_wrist', 'right wrist']];
 const ARMS = ['left_arm', 'right_arm'];
 
-/** The stage: the cameras the model sees. The top view large, the two wrist views beside it; the joint plots
- * slide over the bottom when asked for. */
-export function Stage({ robot, samples, plots, onClosePlots }: { robot?: RemoteParticipant; samples: Samples; plots: boolean; onClosePlots: () => void }) {
+/** The stage: one camera large (the top one unless another is picked), the other two stacked at its right, and each
+ * arm's joints beneath. Clicking a small camera makes it the large one. The large one starts whole at the feeds'
+ * 4:3; dragging the boundary to the plots gives either more height, and the cameras then fill theirs. */
+export function Stage({ robot, samples }: { robot?: RemoteParticipant; samples: Samples }) {
+  const [cameras, setCameras] = useState<number | null>(() => Number(localStorage.getItem('camera-height')) || null);
+  const [main, setMain] = useState(() => localStorage.getItem('camera-main') ?? 'top');
+  const pick = (name: string) => {
+    setMain(name);
+    localStorage.setItem('camera-main', name);
+  };
+  const small = CAMERAS.map(([name]) => name).filter((n) => n !== main);
+  const row = useRef<HTMLDivElement>(null);
+  const [rowHeight, setRowHeight] = useState(0); // where the handle sits, as laid out
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const seen = new ResizeObserver(() => setRowHeight(el.offsetHeight));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   return (
-    <div className="relative grid min-h-0 min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2 gap-3">
-      <Camera robot={robot} name="top" label="top" className="row-span-2" />
-      <Camera robot={robot} name="left_wrist" label="left wrist" dot="bg-left" />
-      <Camera robot={robot} name="right_wrist" label="right wrist" dot="bg-right" />
-      {plots && (
-        <div className="absolute inset-x-0 bottom-0 grid h-[42%] grid-cols-2 gap-3 rounded-l bg-[rgba(12,14,16,0.92)] p-3 backdrop-blur">
-          {ARMS.map((a) => (
-            <Plot key={a} group={a} samples={samples} />
-          ))}
-          <button type="button" onClick={onClosePlots} title="Close the plots" className="absolute right-2 top-2 grid size-8 place-content-center rounded-s text-muted hover:bg-raised2 hover:text-strong">
-            ✕
-          </button>
-        </div>
-      )}
+    <div className="relative grid min-h-0 min-w-0" style={{ gap: GAP, gridTemplateRows: `${cameras == null ? 'auto' : `${cameras}px`} minmax(0, 1fr)` }}>
+      {/* Every camera keeps its element when the large one changes: only its place in the grid moves. */}
+      <div ref={row} className="grid min-h-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2" style={{ gap: GAP }}>
+        {CAMERAS.map(([name, label]) =>
+          name === main ? (
+            <Camera key={name} robot={robot} name={name} label={label} whole={cameras == null} style={{ gridColumn: 1, gridRow: '1 / span 2' }} />
+          ) : (
+            <Camera key={name} robot={robot} name={name} label={label} whole={false} style={{ gridColumn: 2, gridRow: small.indexOf(name) + 1 }} onPick={() => pick(name)} />
+          ),
+        )}
+      </div>
+      <div className="grid min-h-0 grid-cols-2" style={{ gap: GAP }}>
+        {ARMS.map((a) => (
+          <Plot key={a} group={a} samples={samples} />
+        ))}
+      </div>
+      <Splitter
+        vertical={false}
+        at={`${rowHeight + GAP / 2}px`}
+        onDrag={(y, total) => setCameras(Math.round(Math.min(Math.max(y - GAP / 2, 120), total - GAP - 160)))}
+        onDone={() => cameras != null && localStorage.setItem('camera-height', String(cameras))}
+        onReset={() => {
+          setCameras(null);
+          localStorage.removeItem('camera-height');
+        }}
+      />
     </div>
   );
 }
 
-function Camera({ robot, name, label, dot, className = '' }: { robot?: RemoteParticipant; name: string; label: string; dot?: string; className?: string }) {
+function Camera({ robot, name, label, whole, style, onPick }: { robot?: RemoteParticipant; name: string; label: string; whole: boolean; style: React.CSSProperties; onPick?: () => void }) {
   const ref = trackOf(robot, name);
   const live = !!ref?.publication.track;
   return (
-    <div className={`relative min-h-0 overflow-hidden rounded-l bg-stage ${className}`}>
+    <div
+      style={style}
+      onClick={onPick}
+      title={onPick ? `Show ${label} large` : undefined}
+      className={`relative min-h-0 overflow-hidden rounded-lg bg-stage ${whole ? 'aspect-[4/3]' : ''} ${onPick ? 'cursor-pointer outline-accent hover:outline-2' : ''}`}
+    >
       {live && <VideoTrack trackRef={ref as TrackReference} className="size-full object-cover" />}
-      <span className="absolute left-3 top-3 flex items-center gap-2 rounded-s bg-[rgba(12,14,16,0.72)] px-2 py-1 text-xs text-fg">
-        {dot && <span className={`size-2 rounded-full ${dot}`} />}
-        {label}
-      </span>
+      <span className="absolute left-3 top-3 rounded-sm bg-[rgba(12,14,16,0.72)] px-2 py-1 text-xs text-fg">{label}</span>
       {!live && <span className="absolute inset-0 grid place-content-center text-s text-muted">no picture yet</span>}
     </div>
   );
@@ -178,13 +212,10 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
   }, [group, samples]);
 
   return (
-    <div className="relative min-h-0 overflow-hidden">
+    <div className="relative min-h-0 overflow-hidden rounded-lg bg-stage">
       <canvas ref={canvas} className="absolute inset-0 size-full" />
-      <div className="pointer-events-none absolute inset-x-2 top-1 flex items-center gap-3 pr-8">
-        <span className="flex items-center gap-2 text-xs text-fg">
-          <span className={`size-2 rounded-full ${group.startsWith('left') ? 'bg-left' : 'bg-right'}`} />
-          {group.replace('_', ' ')}
-        </span>
+      <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center gap-3">
+        <span className="text-xs text-fg">{group.replace('_', ' ')}</span>
         <div ref={legend} className="flex gap-2 font-mono text-xs" />
         <span className="grow" />
         <span className="font-mono text-xs text-faint">— measured · - - commanded</span>
