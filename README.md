@@ -50,6 +50,9 @@ The model is any OpenAI-compatible chat endpoint, set in `.env`:
 LLM_BASE_URL=http://<ip>:8000/v1   # our vLLM server prints it (abc-halo/experiments/serve)
 LLM_API_KEY=<the key the server was started with>
 LLM_MODEL=abc-selfwin              # the served model name
+# or, a model on LiveKit Inference, billed to the LiveKit project (no URL or key):
+# LLM_PROVIDER=livekit
+# LLM_MODEL=openai/gpt-6.2-astra   # the default with livekit
 ```
 
 The agent sends what our evals send: the harness's system prompt, temperature

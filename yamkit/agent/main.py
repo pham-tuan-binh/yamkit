@@ -9,7 +9,9 @@ MAX_CELLS cells (a cap the model is never told), or the motion budget runs out.
 Nothing tells the model whether the task succeeded.
 
 The model is any OpenAI-compatible chat endpoint: LLM_BASE_URL, LLM_API_KEY and
-LLM_MODEL in the environment (.env), sampled as our evals sample it.
+LLM_MODEL in the environment (.env), sampled as our evals sample it. With
+LLM_PROVIDER=livekit it is instead a model on LiveKit Inference (LLM_MODEL, by
+default openai/gpt-6.2-astra), billed to the LiveKit project, with its own sampling.
 
 The page's token server dispatches one agent per browser tab into the robot's
 room (LIVEKIT_ROOM). The agent reads the page's messages on `lk.chat` and
@@ -30,17 +32,19 @@ from pathlib import Path
 from typing import Any
 
 from livekit import rtc
-from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
+from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli, inference, llm
 from livekit.portal import CodeEnvironment
 from openai import AsyncOpenAI
 
 from yamkit import token, url
 
 AGENT_NAME = os.environ.get("YAM_AGENT_NAME", "yam-agent")  # the page dispatches this name
-# The model: an OpenAI-compatible endpoint (our vLLM server prints its base URL and model name).
+# The model: an OpenAI-compatible endpoint (our vLLM server prints its base URL and model name), or with
+# LLM_PROVIDER=livekit a model on LiveKit Inference.
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "endpoint")
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:8000/v1")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "EMPTY")
-LLM_MODEL = os.environ.get("LLM_MODEL", "abc-selfwin")
+LLM_MODEL = os.environ.get("LLM_MODEL", "openai/gpt-6.2-astra" if LLM_PROVIDER == "livekit" else "abc-selfwin")
 # What the evals sample with; the sampler filters are sent off so the server takes none from the model's own config.
 SAMPLING = {"temperature": 0.7, "top_p": 0.95, "max_tokens": 1536}
 EXTRA_BODY = {"top_k": -1, "min_p": 0.0, "repetition_penalty": 1.0}
@@ -127,7 +131,11 @@ def turn(task: str | None, cell: int, result: dict, cell_seconds: float, seconds
 class Session:
     def __init__(self, room: rtc.Room, env: CodeEnvironment) -> None:
         self.room, self.env = room, env
-        self.llm = AsyncOpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+        if LLM_PROVIDER == "livekit":
+            self.inference: inference.LLM | None = inference.LLM(LLM_MODEL)
+        else:
+            self.inference = None
+            self.llm = AsyncOpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
         self.new_episode()
         self.task: asyncio.Task | None = None
         self.outbox: asyncio.Queue[str] = asyncio.Queue()
@@ -248,19 +256,30 @@ class Session:
         await self.outbox.join()  # what came before reaches the page first: the page reads in order
         writer = await self.room.local_participant.stream_text(topic="lk.transcription")
         try:
-            stream = await self.llm.chat.completions.create(
-                model=LLM_MODEL, messages=self.recent_images(), stream=True, extra_body=EXTRA_BODY, **SAMPLING)
-            async for chunk in stream:
-                delta = chunk.choices[0].delta.content if chunk.choices else None
-                if delta:
-                    text += delta
-                    await writer.write(delta)
+            async for delta in self.stream():
+                text += delta
+                await writer.write(delta)
         finally:
             await writer.aclose()
             if text:
                 self.messages.append({"role": "assistant", "content": text})
         match = PYTHON.search(text)
         return match.group(1) if match else None
+
+    async def stream(self):
+        """The model's reply as it comes, from the endpoint or from LiveKit Inference."""
+        if self.inference is not None:
+            async with self.inference.chat(chat_ctx=chat_context(self.recent_images())) as stream:
+                async for chunk in stream:
+                    if chunk.delta and chunk.delta.content:
+                        yield chunk.delta.content
+            return
+        stream = await self.llm.chat.completions.create(
+            model=LLM_MODEL, messages=self.recent_images(), stream=True, extra_body=EXTRA_BODY, **SAMPLING)
+        async for chunk in stream:
+            delta = chunk.choices[0].delta.content if chunk.choices else None
+            if delta:
+                yield delta
 
     def recent_images(self) -> list[dict[str, Any]]:
         """The messages with only the last MAX_IMAGES images, as the harness sends them."""
@@ -276,6 +295,20 @@ class Session:
                 message = {**message, "content": content}
             messages.append(message)
         return messages[::-1]
+
+
+def chat_context(messages: list[dict[str, Any]]) -> llm.ChatContext:
+    """OpenAI chat messages as a LiveKit ChatContext: text parts as text, image parts as images."""
+    chat = llm.ChatContext()
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, str):
+            chat.add_message(role=message["role"], content=content)
+            continue
+        parts: list[Any] = [part["text"] if part["type"] == "text" else llm.ImageContent(image=part["image_url"]["url"])
+                            for part in content]
+        chat.add_message(role=message["role"], content=parts)
+    return chat
 
 
 class Relay:
