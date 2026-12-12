@@ -21,14 +21,14 @@ function turns(items: Item[]): Turn[] {
   return out.filter((t) => t.items.length > 0);
 }
 
-/** The episode as it happened: the task, then each turn under its own rule, the model's plan and the cell it ran
+/** The episode as it happened: the task, then each turn under its name, spaced apart, the model's plan and the cell it ran
  * with what came back. It follows the newest turn, and lets go when you scroll up. */
 export function Column({ items, busy }: { items: Item[]; busy: boolean }) {
   return (
     <StickToBottom className="no-scrollbar relative min-h-0 flex-1" resize="smooth" initial="instant">
-      <StickToBottom.Content className="flex min-h-full flex-col justify-end gap-3">
+      <StickToBottom.Content className="flex min-h-full flex-col justify-end gap-8">
         {turns(items).map((turn) => (
-          <section key={turn.key} className={`flex flex-col gap-3 ${turn.label ? 'border border-line bg-stage p-3' : ''}`}>
+          <section key={turn.key} className="flex flex-col gap-3">
             {turn.label && <TurnHead label={turn.label} cell={turn.cell} />}
             {turn.items.map((item) => (
               <Entry key={item.id} item={item} />
@@ -109,11 +109,11 @@ function Cell({ item }: { item: CellItem }) {
 
 const failedCell = (cell: CellItem) => !cell.running && !!cell.status && cell.status !== 'ok';
 
-/** The top of a turn's box: its name, and only what stands out about its cell: running, an error, or done. */
+/** The top of a turn: its name, and only what stands out about its cell: running, an error, or done. */
 function TurnHead({ label, cell }: { label: string; cell?: CellItem }) {
   const tag = !cell ? null : cell.running ? ['running', 'bg-accent/20 text-accent-fg'] : failedCell(cell) ? [cell.status, 'bg-bad/15 text-bad'] : cell.done != null ? ['done', 'bg-ok/15 text-ok'] : null;
   return (
-    <div className="label flex h-6 items-center justify-between text-muted">
+    <div className="label flex h-6 items-center gap-3 text-muted">
       <span>{label}</span>
       {tag && <span className={`rounded-sm px-2 py-0.5 ${tag[1]}`}>{tag[0]}</span>}
     </div>

@@ -12,7 +12,7 @@
   --color-stage: #0d0d0d; /* Gray.100: tiles and panels */
   --color-raised: #171717; /* Gray.150: boxes and inputs */
   --color-raised2: #212121; /* Gray.200: buttons, inset fills */
-  --color-line: #2c2b2b; /* Gray.300: borders and dividers */
+  --color-line: #1c1c1c; /* between Gray.150 and Gray.200: borders and dividers, barely there */
   --color-fg: #cccccc; /* Gray.725 */
   --color-strong: #ffffff; /* Gray.1000 */
   --color-muted: #939090; /* Gray.550 */
@@ -89,18 +89,6 @@ details > summary::-webkit-details-marker {
 .tok-num { color: #f2b880; }
 .tok-com { color: #6b737c; }
 .tok-fn { color: #82b1ff; }
-
-/* An indeterminate bar: a third of the track sweeping across. */
-@keyframes loading-bar {
-  from { left: -33%; }
-  to { left: 100%; }
-}
-.loading-bar {
-  animation: loading-bar 1.4s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .loading-bar { animation: none; left: 33%; }
-}
 
 /* Text with a light passing over it, left to right: the column's "working". */
 .shimmer {

@@ -4,22 +4,23 @@ import { Column, Composer } from './components/Chat';
 import { Splitter } from './components/Splitter';
 import { Stage } from './components/Viewer';
 import { GAP } from './layout';
+import { DEMO, useDemoSession } from './demo';
 import { useYamSession } from './session';
 
 /** The site's bar, then the episode in a panel on the left (controls, the turns, the prompt) and the robot on the
  * right; the boundary between them drags. */
 export function App() {
-  const s = useYamSession();
+  const s: ReturnType<typeof useYamSession> & { stills?: Record<string, string> } = DEMO ? useDemoSession() : useYamSession(); // fixed per page load
   const [width, setWidth] = useState(() => Number(localStorage.getItem('chat-width')) || 440);
 
   const busy = s.agentState === 'thinking'; // an episode is running
   const ready = !!s.agent && !!s.agentState; // the agent sets its state once it has the robot
-  // Where things stand, beside the controls.
-  // While something is still on its way, the column says what; the row beside the controls says how a ready one stands.
-  const waiting = s.status === 'error' ? null : s.status !== 'connected' ? 'Joining the room' : !s.robot ? 'Waiting for the robot' : !ready ? 'Waiting for the model' : null;
+  // Where things stand, in one box beside the controls; the turns' area stays empty until there are turns.
   const [state, tone, icon]: [string, string, Icon] =
     s.status === 'error' ? ['Not connected', 'text-bad', 'error']
-    : waiting ? ['Not ready', 'text-muted', 'idle']
+    : s.status !== 'connected' ? ['Joining the room', 'text-muted', 'loading']
+    : !s.robot ? ['Waiting for the robot', 'text-muted', 'loading']
+    : !ready ? ['Waiting for the model', 'text-muted', 'loading']
     : busy ? ['Running', 'text-accent-fg', 'loading']
     : ['Ready', 'text-ok', 'ok'];
 
@@ -45,10 +46,10 @@ export function App() {
                 E-stop
               </button>
             </div>
-            {waiting ? <Waiting label={waiting} /> : <Column items={s.items} busy={busy} />}
+            <Column items={s.items} busy={busy} />
             <Composer disabled={!ready} busy={busy} onSend={s.send} onStop={s.stop} />
           </aside>
-          <Stage robot={s.robot} samples={s.samples} />
+          <Stage robot={s.robot} samples={s.samples} stills={s.stills} />
           <Splitter
             vertical
             at={`${GAP + width + GAP / 2}px`}
@@ -61,25 +62,12 @@ export function App() {
   );
 }
 
-/** Fills the column while a peer is on its way: what it waits for, over a bar that runs until it arrives. */
-function Waiting({ label }: { label: string }) {
-  return (
-    <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 border border-line bg-stage">
-      <span className="label text-faint">{label}</span>
-      <span className="relative h-1 w-40 overflow-hidden rounded-sm bg-raised2">
-        <span className="loading-bar absolute inset-y-0 w-1/3 rounded-sm bg-accent" />
-      </span>
-    </div>
-  );
-}
+type Icon = 'loading' | 'ok' | 'error';
 
-type Icon = 'idle' | 'loading' | 'ok' | 'error';
-
-/** A 16px line icon for the state: a dashed ring until the robot and the model are
- * here, a turning arc while an episode runs, a check when ready, a cross when the room could not be joined. */
+/** A 16px line icon for the state: a turning arc while something is on its way or an
+ * episode runs, a check when ready, a cross when the room could not be joined. */
 function StateIcon({ icon }: { icon: Icon }) {
   const paths = {
-    idle: <circle cx="8" cy="8" r="6" strokeDasharray="2 2.7" />,
     loading: <path d="M14 8a6 6 0 1 1-6-6" />,
     ok: <><circle cx="8" cy="8" r="6" /><path d="m5.5 8.2 1.8 1.8 3.2-3.5" /></>,
     error: <><circle cx="8" cy="8" r="6" /><path d="m6 6 4 4M10 6l-4 4" /></>,

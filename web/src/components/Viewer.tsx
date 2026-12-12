@@ -11,7 +11,7 @@ const ARMS = ['left_arm', 'right_arm'];
 /** The stage: one camera large (the top one unless another is picked), the other two stacked at its right, and each
  * arm's joints beneath. Clicking a small camera makes it the large one. The large one starts whole at the feeds'
  * 4:3; dragging the boundary to the plots gives either more height, and the cameras then fill theirs. */
-export function Stage({ robot, samples }: { robot?: RemoteParticipant; samples: Samples }) {
+export function Stage({ robot, samples, stills }: { robot?: RemoteParticipant; samples: Samples; stills?: Record<string, string> }) {
   const [cameras, setCameras] = useState<number | null>(() => Number(localStorage.getItem('camera-height')) || null);
   const [main, setMain] = useState(() => localStorage.getItem('camera-main') ?? 'top');
   const pick = (name: string) => {
@@ -34,9 +34,9 @@ export function Stage({ robot, samples }: { robot?: RemoteParticipant; samples: 
       <div ref={row} className="grid min-h-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2" style={{ gap: GAP }}>
         {CAMERAS.map(([name, label]) =>
           name === main ? (
-            <Camera key={name} robot={robot} name={name} label={label} whole={cameras == null} style={{ gridColumn: 1, gridRow: '1 / span 2' }} />
+            <Camera key={name} robot={robot} name={name} label={label} still={stills?.[name]} whole={cameras == null} style={{ gridColumn: 1, gridRow: '1 / span 2' }} />
           ) : (
-            <Camera key={name} robot={robot} name={name} label={label} whole={false} style={{ gridColumn: 2, gridRow: small.indexOf(name) + 1 }} onPick={() => pick(name)} />
+            <Camera key={name} robot={robot} name={name} label={label} still={stills?.[name]} whole={false} style={{ gridColumn: 2, gridRow: small.indexOf(name) + 1 }} onPick={() => pick(name)} />
           ),
         )}
       </div>
@@ -59,7 +59,7 @@ export function Stage({ robot, samples }: { robot?: RemoteParticipant; samples: 
   );
 }
 
-function Camera({ robot, name, label, whole, style, onPick }: { robot?: RemoteParticipant; name: string; label: string; whole: boolean; style: React.CSSProperties; onPick?: () => void }) {
+function Camera({ robot, name, label, still, whole, style, onPick }: { robot?: RemoteParticipant; name: string; label: string; still?: string; whole: boolean; style: React.CSSProperties; onPick?: () => void }) {
   const ref = trackOf(robot, name);
   const live = !!ref?.publication.track;
   return (
@@ -69,9 +69,9 @@ function Camera({ robot, name, label, whole, style, onPick }: { robot?: RemotePa
       title={onPick ? `Show ${label} large` : undefined}
       className={`relative min-h-0 overflow-hidden border border-line bg-stage ${whole ? 'aspect-[4/3]' : ''} ${onPick ? 'cursor-pointer outline-accent hover:outline-2' : ''}`}
     >
-      {live && <VideoTrack trackRef={ref as TrackReference} className="size-full object-cover" />}
+      {live ? <VideoTrack trackRef={ref as TrackReference} className="absolute inset-0 size-full object-cover" /> : still && <img src={still} alt="" className="absolute inset-0 size-full object-cover" />}
       <span className="label absolute bottom-2 left-2 bg-black/65 px-2 py-0.5 text-fg backdrop-blur">{label}</span>
-      {!live && <span className="label absolute inset-0 grid place-content-center text-faint">no signal</span>}
+      {!live && !still && <span className="label absolute inset-0 grid place-content-center text-faint">no signal</span>}
     </div>
   );
 }
@@ -153,7 +153,7 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
       g.textAlign = 'right';
       for (let v = Math.ceil(lo / (step / 2)) * (step / 2); v <= hi; v += step / 2) {
         const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
-        g.strokeStyle = major ? '#212121' : '#171717';
+        g.strokeStyle = major ? '#1a1a1a' : '#121212';
         g.beginPath();
         g.moveTo(left, px(y(v)));
         g.lineTo(right, px(y(v)));
@@ -168,7 +168,7 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
       g.textAlign = 'center';
       for (let sec = 0; sec <= WINDOW_US / 1e6; sec++) {
         const at = px(x(end - sec * 1e6));
-        g.strokeStyle = sec % 2 === 0 ? '#212121' : '#171717';
+        g.strokeStyle = sec % 2 === 0 ? '#1a1a1a' : '#121212';
         g.beginPath();
         g.moveTo(at, top);
         g.lineTo(at, bottom);
