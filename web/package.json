@@ -9,6 +9,8 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@livekit/components-react": "^2.9.26",
     "livekit-client": "^2.26.3",
     "livekit-server-sdk": "^2.20.2",

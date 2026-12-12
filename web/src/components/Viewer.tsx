@@ -67,11 +67,11 @@ function Camera({ robot, name, label, whole, style, onPick }: { robot?: RemotePa
       style={style}
       onClick={onPick}
       title={onPick ? `Show ${label} large` : undefined}
-      className={`relative min-h-0 overflow-hidden rounded-lg bg-stage ${whole ? 'aspect-[4/3]' : ''} ${onPick ? 'cursor-pointer outline-accent hover:outline-2' : ''}`}
+      className={`relative min-h-0 overflow-hidden border border-line bg-stage ${whole ? 'aspect-[4/3]' : ''} ${onPick ? 'cursor-pointer outline-accent hover:outline-2' : ''}`}
     >
       {live && <VideoTrack trackRef={ref as TrackReference} className="size-full object-cover" />}
-      <span className="absolute left-3 top-3 rounded-sm bg-[rgba(12,14,16,0.72)] px-2 py-1 text-xs text-fg">{label}</span>
-      {!live && <span className="absolute inset-0 grid place-content-center text-s text-muted">no picture yet</span>}
+      <span className="label absolute bottom-2 left-2 bg-black/65 px-2 py-0.5 text-fg backdrop-blur">{label}</span>
+      {!live && <span className="label absolute inset-0 grid place-content-center text-faint">no signal</span>}
     </div>
   );
 }
@@ -147,19 +147,19 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
 
       // Major lines at round values, fainter ones between.
       const step = niceStep((hi - lo) / Math.max(2, Math.floor((bottom - top) / 48)));
-      g.font = '11px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+      g.font = '11px "JetBrains Mono Variable", ui-monospace, Menlo, monospace';
       g.lineWidth = 1;
       g.textBaseline = 'middle';
       g.textAlign = 'right';
       for (let v = Math.ceil(lo / (step / 2)) * (step / 2); v <= hi; v += step / 2) {
         const major = Math.abs(v / step - Math.round(v / step)) < 1e-6;
-        g.strokeStyle = major ? '#23282d' : '#1a1e22';
+        g.strokeStyle = major ? '#212121' : '#171717';
         g.beginPath();
         g.moveTo(left, px(y(v)));
         g.lineTo(right, px(y(v)));
         g.stroke();
         if (major) {
-          g.fillStyle = '#5d656e';
+          g.fillStyle = '#646363';
           g.fillText(formatTick(v, step), left - 6, y(v));
         }
       }
@@ -168,13 +168,13 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
       g.textAlign = 'center';
       for (let sec = 0; sec <= WINDOW_US / 1e6; sec++) {
         const at = px(x(end - sec * 1e6));
-        g.strokeStyle = sec % 2 === 0 ? '#23282d' : '#1a1e22';
+        g.strokeStyle = sec % 2 === 0 ? '#212121' : '#171717';
         g.beginPath();
         g.moveTo(at, top);
         g.lineTo(at, bottom);
         g.stroke();
         if (sec % 2 === 0 && sec < WINDOW_US / 1e6) {
-          g.fillStyle = '#5d656e';
+          g.fillStyle = '#646363';
           g.textAlign = sec === 0 ? 'right' : 'center'; // 'now' sits on the right edge
           g.fillText(sec === 0 ? 'now' : `-${sec}s`, at, bottom + 5);
         }
@@ -212,13 +212,13 @@ function Plot({ group, samples }: { group: string; samples: Samples }) {
   }, [group, samples]);
 
   return (
-    <div className="relative min-h-0 overflow-hidden rounded-lg bg-stage">
+    <div className="relative min-h-0 overflow-hidden border border-line bg-stage">
       <canvas ref={canvas} className="absolute inset-0 size-full" />
       <div className="pointer-events-none absolute inset-x-3 top-2 flex items-center gap-3">
-        <span className="text-xs text-fg">{group.replace('_', ' ')}</span>
-        <div ref={legend} className="flex gap-2 font-mono text-xs" />
+        <span className="label text-fg">{group.replace('_', ' ')}</span>
+        <div ref={legend} className="flex gap-2 font-mono text-[11px]" />
         <span className="grow" />
-        <span className="font-mono text-xs text-faint">— measured · - - commanded</span>
+        <span className="font-mono text-[11px] text-faint">— measured · - - commanded</span>
       </div>
     </div>
   );

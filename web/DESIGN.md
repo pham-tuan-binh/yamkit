@@ -4,20 +4,20 @@ What the page looks like and the rules it keeps. Read this before changing it.
 
 ## Look
 
-The look of our Space (abc-halo/space/web): dark only, sans text, mono for code,
-labels and numbers. The tokens are in `src/index.css`:
+The essence of our first page with Rerun's palette and fonts (re_ui's
+`color_table.ron` and `dark_theme.ron`): near-black, square corners, 1px
+lines, Inter for text, JetBrains Mono for code, labels and numbers. Not
+LiveKit's look: no cyan. The tokens are in `src/index.css`:
 
 | | |
 | --- | --- |
-| surfaces | `app` the page, `stage` camera and plot tiles and the waiting panel, `raised` boxes and inputs, `raised2` buttons and borders |
-| text | `strong` titles and the task, `fg` body, `muted` labels, `faint` hints |
-| colour | `accent` (blue) the primary action and anything running; `ok` green, `warn` amber, `bad` red |
-| radius | `rounded-sm` 8px for controls and inner cards, `rounded-lg` 12px for panels and tiles |
-| type | `text-xs` 12, `text-s` 13, `text-m` 15 |
-
-Tailwind already uses `rounded-s` and `rounded-l` for one side only. That's
-why the radius tokens are named `sm` and `lg`: with `s` and `l`, the corners
-came out uneven.
+| surfaces | `app` #000 the page and code, `stage` #0d0d0d panels, tiles and turn boxes, `raised` #171717 the task, `raised2` #212121 buttons |
+| lines | `line` #2c2b2b: every border, 1px |
+| text | `strong` #fff titles and the task, `fg` #ccc body, `muted` labels, `faint` hints |
+| colour | `accent` Rerun's Blue.500 #186add fills the primary action; `accent-fg` #5a81ff is its text on the dark; `ok` green, `bad` red |
+| corners | square everywhere: the radius tokens are 0 |
+| labels | the `label` utility: 11px mono capitals, spaced 0.14em. Camera and plot names, turn names, status tags, buttons, the state |
+| fonts | Inter and JetBrains Mono, bundled (`@fontsource-variable`), not fetched |
 
 ## Layout
 
@@ -67,7 +67,7 @@ came out uneven.
 ## The turns
 
 - **The task:** a bubble on the right.
-- **Each turn:** a `raised` box headed "turn N" (the first is "start", what
+- **Each turn:** a `stage` box headed "turn N" (the first is "start", what
   the model starts from). It holds the model's plan as Markdown, then an inset
   card with the code and what came back: the output (red when the cell
   failed), "done", and the frames the model saw (click to enlarge).
@@ -89,6 +89,8 @@ came out uneven.
 - **Little text:** say a state once, in one place; no instructions on the
   page. If something needs explaining, it belongs in the README.
 - **One height for a row's controls:** every button and input is 40px.
-- **Everything is a box:** a group of things sits in its own box, not on the
-  bare page.
-- **Buttons look like buttons:** they have a fill.
+- **Everything is a box:** a group of things sits in its own box with a 1px
+  line, not on the bare page. Corners are square.
+- **Buttons look like buttons:** they have a fill and a line; the label is
+  mono capitals.
+- **Not LiveKit's look:** the accent is Rerun's blue, and nothing is cyan.

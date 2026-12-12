@@ -1,31 +1,45 @@
 @import 'tailwindcss';
 
-/* The look of the ABC Code-as-Policy Space (abc-halo/space/web: base.css, minimal.css). Dark only. Two surface
-   levels (the page, and the raised code and menus), no borders at rest, one accent for the current turn and the
-   primary action. Left arm blue, right arm orange, everywhere. */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* The essence of our first page with Rerun's palette and fonts (rerun-io/rerun, re_ui: color_table.ron,
+   dark_theme.ron): near-black greys, square corners, 1px lines, Inter for text and JetBrains Mono for code,
+   labels and numbers, labels in small caps-like mono. Rerun's blue is the one accent: the primary action and
+   anything running. */
 @theme {
-  --color-app: #0b0d0f;
-  --color-stage: #111417;
-  --color-raised: #15181c;
-  --color-raised2: #1c2025;
-  --color-fg: #d4d9de;
-  --color-strong: #f1f4f6;
-  --color-muted: #8b949e;
-  --color-faint: #5d656e;
-  --color-accent: #5b9cf6;
-  --color-ok: #46b97a;
+  --color-app: #000000; /* Gray.0 */
+  --color-stage: #0d0d0d; /* Gray.100: tiles and panels */
+  --color-raised: #171717; /* Gray.150: boxes and inputs */
+  --color-raised2: #212121; /* Gray.200: buttons, inset fills */
+  --color-line: #2c2b2b; /* Gray.300: borders and dividers */
+  --color-fg: #cccccc; /* Gray.725 */
+  --color-strong: #ffffff; /* Gray.1000 */
+  --color-muted: #939090; /* Gray.550 */
+  --color-faint: #646363; /* Gray.400 */
+  --color-accent: #186add; /* Blue.500: fills */
+  --color-accent-fg: #5a81ff; /* Blue.550: accent text on the dark */
+  --color-ok: #00b266; /* Green.600 */
   --color-warn: #d6a13d;
-  --color-bad: #e0605a;
-  --color-left: #5b9cf6;
+  --color-bad: #ff5474; /* Red.575 */
+  --color-left: #4676ff;
   --color-right: #e8964e;
-  --radius-sm: 8px;
-  --radius-lg: 12px;
+  --radius-sm: 0px;
+  --radius-lg: 0px;
   --text-xs: 12px;
   --text-s: 13px;
   --text-m: 15px;
   --text-l: 18px;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/* A label: small mono capitals, spaced out. */
+@utility label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
 }
 
 html,
@@ -42,11 +56,11 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #30363d transparent;
+  scrollbar-color: var(--color-line) transparent;
 }
 
 ::selection {
-  background: rgba(91, 156, 246, 0.16);
+  background: rgba(24, 106, 221, 0.35);
 }
 
 button:focus-visible,
@@ -69,7 +83,7 @@ details > summary::-webkit-details-marker {
   display: none;
 }
 
-/* Python, in the Space's colours. */
+/* Python, lightly. */
 .tok-kw { color: #c792ea; }
 .tok-str { color: #a5d6a7; }
 .tok-num { color: #f2b880; }

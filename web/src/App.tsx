@@ -20,7 +20,7 @@ export function App() {
   const [state, tone, icon]: [string, string, Icon] =
     s.status === 'error' ? ['Not connected', 'text-bad', 'error']
     : waiting ? ['Not ready', 'text-muted', 'idle']
-    : busy ? ['Running', 'text-accent', 'loading']
+    : busy ? ['Running', 'text-accent-fg', 'loading']
     : ['Ready', 'text-ok', 'ok'];
 
   return (
@@ -31,17 +31,17 @@ export function App() {
           <h1 className="whitespace-nowrap text-m font-semibold text-strong">A chronicle of post-training robot-use VLM</h1>
         </header>
         <main className="relative grid min-h-0 flex-1" style={{ padding: GAP, paddingTop: 0, gap: GAP, gridTemplateColumns: `${width}px minmax(0, 1fr)` }}>
-          <aside className="flex min-h-0 min-w-0 flex-col rounded-lg border border-raised2" style={{ padding: GAP, gap: GAP }}>
+          <aside className="flex min-h-0 min-w-0 flex-col rounded-lg border border-line" style={{ padding: GAP, gap: GAP }}>
             <div className="flex shrink-0 items-center gap-2">
               {/* The state, in a box the buttons' height and shape, taking the rest of the row. */}
-              <span role="status" title={s.status === 'error' ? s.error : undefined} className={`flex h-10 min-w-0 flex-1 items-center gap-2 rounded-sm bg-raised px-3 text-s font-medium ${tone}`}>
+              <span role="status" title={s.status === 'error' ? s.error : undefined} className={`label flex h-10 min-w-0 flex-1 items-center gap-2 border border-line bg-stage px-3 ${tone}`}>
                 <StateIcon icon={icon} />
                 <span className="truncate">{state}</span>
               </span>
-              <button type="button" onClick={s.reset} disabled={!ready} title="New episode: stop the model, send both arms to their start pose, and in simulation place the objects anew" className="h-10 rounded-sm bg-raised2 px-4 text-s font-semibold text-fg hover:text-strong hover:brightness-125 disabled:opacity-40">
+              <button type="button" onClick={s.reset} disabled={!ready} title="New episode: stop the model, send both arms to their start pose, and in simulation place the objects anew" className="label h-10 border border-line bg-raised2 px-4 text-fg hover:bg-line hover:text-strong disabled:opacity-40">
                 Reset
               </button>
-              <button type="button" onClick={s.estop} disabled={!s.robot} title="Emergency stop: both arms stop now" className="h-10 rounded-sm bg-bad px-4 text-s font-semibold text-[#1a0b0a] hover:brightness-110 disabled:opacity-40">
+              <button type="button" onClick={s.estop} disabled={!s.robot} title="Emergency stop: both arms stop now" className="label h-10 border border-bad/50 bg-bad/10 px-4 font-semibold text-bad hover:bg-bad/20 disabled:opacity-40">
                 E-stop
               </button>
             </div>
@@ -64,8 +64,8 @@ export function App() {
 /** Fills the column while a peer is on its way: what it waits for, over a bar that runs until it arrives. */
 function Waiting({ label }: { label: string }) {
   return (
-    <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg bg-stage">
-      <span className="text-s text-muted">{label}</span>
+    <div role="status" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 border border-line bg-stage">
+      <span className="label text-faint">{label}</span>
       <span className="relative h-1 w-40 overflow-hidden rounded-sm bg-raised2">
         <span className="loading-bar absolute inset-y-0 w-1/3 rounded-sm bg-accent" />
       </span>
