@@ -30,7 +30,7 @@ yamkit/
     relay.py           joint states to the page, from a Portal observer
     system_prompt.txt
   observer.py          yam-observer: every stream in Rerun
-web/                   the page, in the look of our Space: the turns on the left; on the right one camera large, two beside it, the joints beneath
+web/                   the page, in the look of our Space (web/DESIGN.md): the turns on the left; on the right one camera large, two beside it, the joints beneath
 scripts/rsync_robot.sh copy this project and Portal to a GPU machine
 ```
 
