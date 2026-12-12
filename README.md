@@ -30,6 +30,7 @@ yamkit/
     relay.py           joint states to the page, from a Portal observer
     system_prompt.txt
   observer.py          yam-observer: every stream in Rerun
+  recorder.py          yam-recorder: each episode to a Rerun file, laid out as the page
 web/                   the page, in the look of our Space (web/DESIGN.md): the turns on the left; on the right one camera large, two beside it, the joints beneath
 scripts/rsync_robot.sh copy this project and Portal to a GPU machine
 ```
@@ -94,7 +95,29 @@ Optional peers:
 
 ```bash
 uv run --inexact --extra observer yam-observer   # Rerun, on a machine with a display
+uv run --inexact --extra observer yam-recorder   # each episode to recordings/<room>-<start>.rrd
 ```
+
+## Recording an episode
+
+`yam-recorder` writes one Rerun file per episode, from a simulated or a real
+robot alike: the three color cameras as JPEG, each arm's joints measured
+(`observation/<field>`) and commanded (`commanded/<field>`), and the agent's
+turns: `episode/task`, `turn/reply` (the model's reply with its cell),
+`turn/result` (the turn it got back) and `episode/log`. Everything is on the
+robot's clock (`robot_time`), so scrubbing the timeline shows the cameras,
+the joints and the turn of that moment together.
+
+```bash
+rerun recordings/<file>.rrd   # opens laid out as the page
+```
+
+The file carries its own layout: the turns on the left, the top camera large
+with the wrist cameras beside it, the joints beneath. The agent sends the
+episode's events as Portal keypoints (`yam.episode`); the recorder starts a
+file on a task and closes it 2 s after the episode ends. Run it before giving
+the task. The rest of the file is Portal's own recording format, depth
+tracks left out.
 
 `scripts/rsync_robot.sh user@host` copies the project to `~/workspace/yamkit` on
 the robot machine, and Portal at a pinned commit, rebuilding its native library

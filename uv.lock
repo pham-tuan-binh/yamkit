@@ -3991,6 +3991,8 @@ agent = [
     { name = "pillow" },
 ]
 observer = [
+    { name = "numpy" },
+    { name = "pillow" },
     { name = "rerun-sdk" },
 ]
 real = [
@@ -4013,10 +4015,12 @@ requires-dist = [
     { name = "livekit-portal", editable = "../portal/portal/python/packages/livekit-portal" },
     { name = "mujoco", marker = "extra == 'real'" },
     { name = "numpy", marker = "extra == 'agent'" },
+    { name = "numpy", marker = "extra == 'observer'" },
     { name = "numpy", marker = "extra == 'real'" },
     { name = "numpy", marker = "extra == 'sim'" },
     { name = "openai", marker = "extra == 'agent'", specifier = ">=1.50" },
     { name = "pillow", marker = "extra == 'agent'" },
+    { name = "pillow", marker = "extra == 'observer'" },
     { name = "pyrealsense2", marker = "extra == 'real'", specifier = ">=2.55" },
     { name = "python-dotenv", specifier = ">=1" },
     { name = "rerun-sdk", marker = "extra == 'observer'", specifier = ">=0.26" },

@@ -17,7 +17,8 @@ The page's token server dispatches one agent per browser tab into the robot's
 room (LIVEKIT_ROOM). The agent reads the page's messages on `lk.chat` and
 streams its replies on `lk.transcription`; it publishes each cell and its
 result on `yam.code`, and joint samples on `yam.state` (relay.py). The page
-calls its RPCs `yam.stop` and `yam.reset`.
+calls its RPCs `yam.stop` and `yam.reset`. Each episode's task, replies and
+results also go out as Portal keypoints, for whoever records the room (recorder.py).
 """
 from __future__ import annotations
 
@@ -60,6 +61,8 @@ CELL_TIMEOUT_S = 300
 # A code block: fenced as python, py, or with no language.
 PYTHON = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 NO_CELL = "Your reply had no Python block. Write the next cell: one ```python block."
+KEYPOINT = "yam.episode"  # the keypoints of an episode: {"t": task | cell | result | notice | end, ...}
+MAX_MARK_CHARS = 20000  # a keypoint fits one data packet, about 64 KB
 
 logger = logging.getLogger("yam-agent")
 server = AgentServer()
@@ -161,6 +164,18 @@ class Session:
         self.publish({"t": "result", "id": cell_id, "text": text, "done": result["done"], "status": result["status"],
                       "images": [{"tag": t, "src": f"data:image/png;base64,{png}"} for t, png in images]})
 
+    async def mark(self, **event: Any) -> None:
+        """A keypoint on the robot's clock, sent from the code environment: it is the Portal peer here."""
+        event = {k: v[:MAX_MARK_CHARS] if isinstance(v, str) else v for k, v in event.items()}
+        try:
+            await self.env.run_code(f"await operator.send_keypoint({KEYPOINT!r}, {event!r})", wait_s=10)
+        except Exception:
+            logger.exception("could not send a keypoint")
+
+    async def notice(self, text: str) -> None:
+        self.publish({"t": "notice", "text": text})
+        await self.mark(t="notice", text=text)
+
     async def set_state(self, state: str) -> None:
         await self.room.local_participant.set_attributes({"lk.agent.state": state})
 
@@ -179,18 +194,22 @@ class Session:
             return "Nothing to stop."
         self.task.cancel()
         await self.env.interrupt()
+        await self.mark(t="end", text="Stopped from the page.")
         return "Stopped."
 
     async def run(self, task: str) -> None:
         await self.set_state("thinking")
+        stopped = False
         try:
             self.new_episode()  # every task is its own episode: a fresh conversation and interpreter
+            await self.mark(t="task", text=task)
             result = await self.observe("_new_namespace()\nawait _observe()")
             seconds = 0.0  # the episode's motion time: the robot's clock also runs while the model thinks
             text, images = turn(task, 0, result, 0.0, 0.0)
             cell_id = uuid.uuid4().hex[:12]
             self.publish({"t": "cell", "id": cell_id, "n": 0, "code": ""})  # the first observation
             self.publish_result(cell_id, text, images, result)
+            await self.mark(t="result", n=0, text=text, status=result["status"], done=None)
             self.add_turn(text, images)
             for cell in range(1, MAX_CELLS + 1):
                 code = await self.reply()
@@ -198,31 +217,36 @@ class Session:
                     self.messages.append({"role": "user", "content": NO_CELL})
                     code = await self.reply()
                 if code is None:
-                    self.publish({"t": "notice", "text": "The model stopped without writing a cell."})
+                    await self.notice("The model stopped without writing a cell.")
                     return
                 cell_id = uuid.uuid4().hex[:12]
                 self.publish({"t": "cell", "id": cell_id, "n": cell, "code": code})
+                await self.mark(t="cell", n=cell, reply=self.messages[-1]["content"])
                 result = await self.observe(f"await _cell({code!r})")
                 seconds += result["motion_s"]
                 text, images = turn(None, cell, result, result["motion_s"], seconds)
                 self.publish_result(cell_id, text, images, result)
+                await self.mark(t="result", n=cell, text=text, status=result["status"], done=result["done"])
                 if result["done"] is not None:  # only the model ends its episode: nothing tells it the task passed
                     detected = (result.get("state") or {}).get("success")
                     if detected is not None and (await self.simulated()):
-                        self.publish({"t": "notice", "text": "The simulator's check, read after done(): "
-                                      + ("the task passed." if detected else "the task did not pass.")})
+                        await self.notice("The simulator's check, read after done(): "
+                                          + ("the task passed." if detected else "the task did not pass."))
                     return
                 if seconds >= MOTION_BUDGET_S:
-                    self.publish({"t": "notice", "text": f"Stopped: the {MOTION_BUDGET_S:g} s motion budget is used up."})
+                    await self.notice(f"Stopped: the {MOTION_BUDGET_S:g} s motion budget is used up.")
                     return
                 self.add_turn(text, images)
-            self.publish({"t": "notice", "text": f"Stopped after {MAX_CELLS} cells."})
+            await self.notice(f"Stopped after {MAX_CELLS} cells.")
         except asyncio.CancelledError:
+            stopped = True  # stop() marks the end, once the cell is interrupted
             raise
         except Exception as e:
             logger.exception("episode failed")
-            self.publish({"t": "notice", "text": f"Error: {e}"})
+            await self.notice(f"Error: {e}")
         finally:
+            if not stopped:
+                await self.mark(t="end")
             await self.set_state("listening")
 
     async def simulated(self) -> bool:

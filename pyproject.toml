@@ -13,12 +13,13 @@ dependencies = [
 sim = ["abc-minimal", "numpy"]  # abc-sim: the ABC project's MuJoCo YAM
 real = ["i2rt", "pyrealsense2>=2.55", "mujoco", "numpy"]  # mujoco: the plans, on abc-sim's model
 agent = ["livekit-agents>=1.9", "openai>=1.50", "numpy", "pillow"]  # openai: the model's endpoint; numpy, pillow: the cells
-observer = ["rerun-sdk>=0.26"]
+observer = ["rerun-sdk>=0.26", "numpy", "pillow"]  # also the recorder; pillow: its JPEG frames
 
 [project.scripts]
 yam-robot = "yamkit.robot.main:main"
 yam-agent = "yamkit.agent.main:main"
 yam-observer = "yamkit.observer:main"
+yam-recorder = "yamkit.recorder:main"
 
 [tool.uv.sources]
 # Portal v0.4 is unreleased: use the checkout next to this project.
