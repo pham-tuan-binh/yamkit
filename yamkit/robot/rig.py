@@ -9,6 +9,11 @@ which commands `advance()`'s target and calls `sense()` with what it measured.
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
+
+if sys.platform == "linux":
+    os.environ.setdefault("MUJOCO_GL", "egl")  # headless rendering on the GPU; set before mujoco loads
 
 import mujoco
 import numpy as np

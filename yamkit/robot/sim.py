@@ -3,12 +3,6 @@ through the real rig's cameras (color, and depth colorized as a RealSense does).
 """
 from __future__ import annotations
 
-import os
-import sys
-
-if sys.platform == "linux":
-    os.environ.setdefault("MUJOCO_GL", "egl")  # headless rendering on the GPU; set before mujoco loads
-
 import abc_sim
 import mujoco
 import numpy as np
