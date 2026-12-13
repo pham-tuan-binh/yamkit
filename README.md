@@ -152,3 +152,7 @@ and leaves the table to you.
 
 Depth tracks (`<camera>_depth`) carry RealSense hue colorization between the
 schema's `meta.min_m` and `meta.max_m`; `meta.note` says how to decode it.
+
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).

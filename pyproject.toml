@@ -3,6 +3,7 @@ name = "yamkit"
 version = "0.1.0"
 description = "A bimanual YAM on LiveKit Portal, simulated or real, and an agent that drives it by writing code"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 dependencies = [
     "livekit-portal",
     "livekit-api>=1.0",
