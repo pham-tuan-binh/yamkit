@@ -21,6 +21,7 @@ yam-robot = "yamkit.robot.main:main"
 yam-agent = "yamkit.agent.main:main"
 yam-observer = "yamkit.observer:main"
 yam-recorder = "yamkit.recorder:main"
+yam-render = "yamkit.render:main"
 
 [tool.uv.sources]
 # Portal v0.4 is unreleased: use the checkout next to this project.

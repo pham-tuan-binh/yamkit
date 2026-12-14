@@ -31,6 +31,7 @@ yamkit/
     system_prompt.txt
   observer.py          yam-observer: every stream in Rerun
   recorder.py          yam-recorder: each episode to a Rerun file, laid out as the page
+  render.py            yam-render: a recorded episode to a video
 web/                   the page, in the look of our Space (web/DESIGN.md): the turns on the left; on the right one camera large, two beside it, the joints beneath
 scripts/rsync_robot.sh copy this project and Portal to a GPU machine
 ```
@@ -111,6 +112,16 @@ the joints and the turn of that moment together.
 ```bash
 rerun recordings/<file>.rrd   # opens laid out as the page
 ```
+
+To make a video of it:
+
+```bash
+uv run --inexact --extra observer yam-render recordings/<file>.rrd   # writes recordings/<file>.mp4
+```
+
+The video shows what the page shows: the task and the model's current turn on the left, the top camera large
+with the wrist cameras beside it and the task in its bottom-left corner, and the result of the last cell beneath.
+`--speed 2` plays it twice as fast, `--out` names the file; it needs `ffmpeg`.
 
 The file carries its own layout: the turns on the left, the top camera large
 with the wrist cameras beside it, the joints beneath. The agent sends the
