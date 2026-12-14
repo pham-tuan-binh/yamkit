@@ -11,7 +11,7 @@ const ARMS = ['left_arm', 'right_arm'];
 /** The stage: one camera large (the top one unless another is picked), the other two stacked at its right, and each
  * arm's joints beneath. Clicking a small camera makes it the large one. The large one starts whole at the feeds'
  * 4:3; dragging the boundary to the plots gives either more height, and the cameras then fill theirs. */
-export function Stage({ robot, samples, stills }: { robot?: RemoteParticipant; samples: Samples; stills?: Record<string, string> }) {
+export function Stage({ robot, samples, stills, task }: { robot?: RemoteParticipant; samples: Samples; stills?: Record<string, string>; task?: string }) {
   const [cameras, setCameras] = useState<number | null>(() => Number(localStorage.getItem('camera-height')) || null);
   const [main, setMain] = useState(() => localStorage.getItem('camera-main') ?? 'top');
   const pick = (name: string) => {
@@ -34,7 +34,7 @@ export function Stage({ robot, samples, stills }: { robot?: RemoteParticipant; s
       <div ref={row} className="grid min-h-0 grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2" style={{ gap: GAP }}>
         {CAMERAS.map(([name, label]) =>
           name === main ? (
-            <Camera key={name} robot={robot} name={name} label={label} still={stills?.[name]} whole={cameras == null} style={{ gridColumn: 1, gridRow: '1 / span 2' }} />
+            <Camera key={name} robot={robot} name={name} label={label} still={stills?.[name]} whole={cameras == null} task={task} style={{ gridColumn: 1, gridRow: '1 / span 2' }} />
           ) : (
             <Camera key={name} robot={robot} name={name} label={label} still={stills?.[name]} whole={false} style={{ gridColumn: 2, gridRow: small.indexOf(name) + 1 }} onPick={() => pick(name)} />
           ),
@@ -59,7 +59,7 @@ export function Stage({ robot, samples, stills }: { robot?: RemoteParticipant; s
   );
 }
 
-function Camera({ robot, name, label, still, whole, style, onPick }: { robot?: RemoteParticipant; name: string; label: string; still?: string; whole: boolean; style: React.CSSProperties; onPick?: () => void }) {
+function Camera({ robot, name, label, still, whole, task, style, onPick }: { robot?: RemoteParticipant; name: string; label: string; still?: string; whole: boolean; task?: string; style: React.CSSProperties; onPick?: () => void }) {
   const ref = trackOf(robot, name);
   const live = !!ref?.publication.track;
   return (
@@ -70,6 +70,13 @@ function Camera({ robot, name, label, still, whole, style, onPick }: { robot?: R
       className={`relative min-h-0 overflow-hidden border border-line bg-stage ${whole ? 'aspect-[4/3]' : ''} ${onPick ? 'cursor-pointer outline-accent hover:outline-2' : ''}`}
     >
       {live ? <VideoTrack trackRef={ref as TrackReference} className="absolute inset-0 size-full object-cover" /> : still && <img src={still} alt="" className="absolute inset-0 size-full object-cover" />}
+      {/* A replayed episode names its task on the large camera: a video of the page says what is being done. */}
+      {task && (
+        <span className="absolute bottom-10 left-2 max-w-[80%] bg-black/75 px-3 py-1.5 text-s text-strong backdrop-blur">
+          <span className="label mr-2 text-muted">task</span>
+          {task}
+        </span>
+      )}
       <span className="label absolute bottom-2 left-2 bg-black/65 px-2 py-0.5 text-fg backdrop-blur">{label}</span>
       {!live && !still && <span className="label absolute inset-0 grid place-content-center text-faint">no signal</span>}
     </div>

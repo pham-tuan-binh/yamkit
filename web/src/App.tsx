@@ -5,12 +5,13 @@ import { Splitter } from './components/Splitter';
 import { Stage } from './components/Viewer';
 import { GAP } from './layout';
 import { DEMO, useDemoSession } from './demo';
+import { REPLAY, useReplaySession } from './replay';
 import { useYamSession } from './session';
 
 /** The site's bar, then the episode in a panel on the left (controls, the turns, the prompt) and the robot on the
  * right; the boundary between them drags. */
 export function App() {
-  const s: ReturnType<typeof useYamSession> & { stills?: Record<string, string> } = DEMO ? useDemoSession() : useYamSession(); // fixed per page load
+  const s: ReturnType<typeof useYamSession> & { stills?: Record<string, string>; task?: string } = REPLAY ? useReplaySession(REPLAY) : DEMO ? useDemoSession() : useYamSession(); // fixed per page load
   const [width, setWidth] = useState(() => Number(localStorage.getItem('chat-width')) || 440);
 
   const busy = s.agentState === 'thinking'; // an episode is running
@@ -49,7 +50,7 @@ export function App() {
             <Column items={s.items} busy={busy} />
             <Composer disabled={!ready} busy={busy} onSend={s.send} onStop={s.stop} />
           </aside>
-          <Stage robot={s.robot} samples={s.samples} stills={s.stills} />
+          <Stage robot={s.robot} samples={s.samples} stills={s.stills} task={s.task} />
           <Splitter
             vertical
             at={`${GAP + width + GAP / 2}px`}
