@@ -87,6 +87,8 @@ def main() -> None:
     p.add_argument("--out", type=Path, help="the video to write (default: the recording's name with .mp4)")
     p.add_argument("--fps", type=int, default=15)
     p.add_argument("--speed", type=float, default=1.0, help="2 plays the episode twice as fast")
+    p.add_argument("--workers", type=int, default=0, help="browser pages rendering at once (default: half the cores, at most 8)")
+    p.add_argument("--size", default="1440x900", help="the page's size in pixels")
     p.add_argument("--keep", action="store_true", help="keep web/public/replay/<name>: the page opens it at ?replay=<name>")
     args = p.parse_args()
     name = args.recording.stem
@@ -96,7 +98,8 @@ def main() -> None:
     print(f"[render] {episode['duration']:.1f} s of episode, {len(episode['frames']['top'])} frames a camera, "
           f"{sum(e['kind'] == 'cell' for e in episode['events'])} cells")
     try:
-        subprocess.run(["node", "render.mjs", name, str(out), str(args.fps), str(args.speed)], cwd=WEB, check=True)
+        width, height = args.size.lower().split("x")
+        subprocess.run(["node", "render.mjs", name, str(out), str(args.fps), str(args.speed), str(args.workers), width, height], cwd=WEB, check=True)
     finally:
         if not args.keep:
             shutil.rmtree(replay, ignore_errors=True)
